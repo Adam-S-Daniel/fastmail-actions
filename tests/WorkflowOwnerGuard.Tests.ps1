@@ -16,6 +16,11 @@
      this test fails until it carries the guard or is listed as open on
      purpose.
 
+  One job is outside both fences: agent-checks.yml/agent-checks, delivered by
+  _agent-guidance's sync, reads PRIVACY_DENYLIST on every pull request. It is
+  exempt only while that is the only secret it reads, read in one step's env,
+  and it names no environment (so the Fastmail token is out of its reach).
+
   Workflow YAML is parsed with powershell-yaml. CI installs it; locally the
   tests skip when it is missing.
 #>
@@ -47,11 +52,52 @@ BeforeDiscovery {
             [regex]::IsMatch($rest, '(?i)"secrets"\s*:\s*"inherit"'))
     }
 
+    # True only for the one synced job above, and only in the shape described
+    # there. It uses the parsed job: the denylist read is removed from a copy,
+    # and any other secret read left over ends the exemption.
+    function Test-IsDenylistOnly([string]$Key, $Job) {
+        if ($Key -cne 'agent-checks.yml/agent-checks') { return $false }
+        foreach ($k in 'environment', 'container', 'services', 'uses', 'env') {
+            if ($Job.ContainsKey($k)) { return $false }
+        }
+        $copy = $Job | ConvertTo-Json -Depth 20 | ConvertFrom-Json -AsHashtable
+        $reads = 0
+        foreach ($step in $copy['steps']) {
+            if ($step.ContainsKey('env') -and $step['env'].ContainsKey('PRIVACY_DENYLIST') -and
+                $step['env']['PRIVACY_DENYLIST'] -ceq '${{ secrets.PRIVACY_DENYLIST }}') {
+                $step['env'].Remove('PRIVACY_DENYLIST')
+                $reads++
+            }
+        }
+        return ($reads -eq 1) -and -not (Test-ReadsSecret ($copy | ConvertTo-Json -Depth 20))
+    }
+
     $script:SecretJobs = @()
     $script:OutsideJobs = @()
     $script:JobCount = 0
+    $script:ExemptionCases = @()
     if (-not $script:YamlMissing) {
         $root = Split-Path -Parent $PSScriptRoot
+        # Each case changes one thing about the real job; only the first keeps
+        # the exemption. Built here because the helpers exist at discovery.
+        $agentChecks = Get-Content -Raw (Join-Path $root '.github/workflows/agent-checks.yml')
+        $cases = @(
+            @{ Name = 'as delivered'; Expected = $true; Key = 'agent-checks.yml/agent-checks'; Edit = {} }
+            @{ Name = 'another job'; Expected = $false; Key = 'other.yml/agent-checks'; Edit = {} }
+            @{ Name = 'a second secret in a step'; Expected = $false; Key = 'agent-checks.yml/agent-checks'
+                Edit = { param($j) @($j['steps'])[-1]['env']['T'] = '${{ secrets.FASTMAIL_API_TOKEN }}' } }
+            @{ Name = 'the mail environment'; Expected = $false; Key = 'agent-checks.yml/agent-checks'
+                Edit = { param($j) $j['environment'] = 'mail' } }
+            @{ Name = 'job-level env'; Expected = $false; Key = 'agent-checks.yml/agent-checks'
+                Edit = { param($j) $j['env'] = @{ X = 'y' } } }
+            @{ Name = 'the whole secrets context'; Expected = $false; Key = 'agent-checks.yml/agent-checks'
+                Edit = { param($j) @($j['steps'])[-1]['env']['T'] = '${{ toJSON(secrets) }}' } }
+        )
+        foreach ($c in $cases) {
+            $j = (ConvertFrom-Yaml $agentChecks)['jobs']['agent-checks']
+            & $c.Edit $j
+            $script:ExemptionCases += @{ Name = $c.Name; Expected = $c.Expected; Actual = (Test-IsDenylistOnly $c.Key $j) }
+        }
         foreach ($f in Get-ChildItem (Join-Path $root '.github/workflows') -File |
                 Where-Object { $_.Extension -cin '.yml', '.yaml' }) {
             $wf = ConvertFrom-Yaml (Get-Content -Raw $f.FullName)
@@ -64,6 +110,7 @@ BeforeDiscovery {
                 $script:JobCount++
                 $job = $wf['jobs'][$id]
                 if (-not (Test-ReadsSecret ($job | ConvertTo-Json -Depth 20))) { continue }
+                if (Test-IsDenylistOnly "$($f.Name)/$id" $job) { continue }
                 $script:SecretJobs += @{
                     Key   = "$($f.Name)/$id"
                     Open  = $script:OpenToDispatchers -ccontains "$($f.Name)/$id"
@@ -89,6 +136,10 @@ Describe 'jobs that read a repository secret' -Skip:$script:YamlMissing {
             'add-received-from-addresses.yml/add-received-from-addresses'
             'send-self-alert.yml/send-self-alert'
         )
+    }
+
+    It 'the denylist exemption is <Expected> for: <Name>' -ForEach $script:ExemptionCases {
+        $Actual | Should -Be $Expected
     }
 
     It 'no secret is read outside a job (workflow-level env would reach every job)' -ForEach @(@{
