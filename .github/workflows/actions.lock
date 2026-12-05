@@ -10,6 +10,8 @@ workflows:
     '.github/workflows/agent-checks.yml':
         - 'actions/checkout@v7.0.1'
     '.github/workflows/dependabot-auto-merge.yml': []
+    '.github/workflows/remove-unused-from-addresses.yml':
+        - 'actions/checkout@v7.0.1'
     '.github/workflows/scheduled-run-health.yml': []
     '.github/workflows/send-self-alert.yml':
         - 'actions/checkout@v7.0.1'
