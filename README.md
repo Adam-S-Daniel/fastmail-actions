@@ -12,6 +12,7 @@ thin wrappers that dispatch the workflows here.
 |---|---|
 | **Add From address** (`add-from-address.yml`) | Add one or more given addresses as selectable From identities. |
 | **Add received-from addresses** (`add-received-from-addresses.yml`) | Discover alias addresses of yours that have received mail and add those. |
+| **Remove unused From addresses** (`remove-unused-from-addresses.yml`) | Remove From identities whose address appears in no message outside Junk and Trash and that you have never sent from. Manual only. |
 | **Send self-alert** (`send-self-alert.yml`) | Email a short alert to the account owner (see [Send self-alert](#send-self-alert)). |
 | **Tests** (`tests.yml`) | Runs the Pester suite on Linux in mock mode (CI). |
 
@@ -149,6 +150,10 @@ gh workflow run add-received-from-addresses.yml --repo Adam-S-Daniel/fastmail-ac
 # Same, but only aliases with a correspondent you have written to
 gh workflow run add-received-from-addresses.yml --repo Adam-S-Daniel/fastmail-actions \
   -f require_known_correspondent=true -f whatif=true
+
+# Remove unused From addresses (preview, then at most 25 per run)
+gh workflow run remove-unused-from-addresses.yml --repo Adam-S-Daniel/fastmail-actions -f whatif=true
+gh workflow run remove-unused-from-addresses.yml --repo Adam-S-Daniel/fastmail-actions -f whatif=false -f max_remove=25
 ```
 
 ### Inputs
@@ -170,6 +175,19 @@ gh workflow run add-received-from-addresses.yml --repo Adam-S-Daniel/fastmail-ac
 | `min_date` | no | 730 days ago | Only consider messages sent/received on or after this date (`YYYY-MM-DD`). |
 | `require_known_correspondent` | no | `false` | Require a two-way correspondent before adding an alias (see below). |
 | `whatif` | yes | `true` | Dry run. |
+
+`remove-unused-from-addresses.yml`
+
+| Input | Required | Default | Notes |
+|---|---|---|---|
+| `max_remove` | yes | `25` | Remove at most this many in one run (1-500); the report lists the rest for a later run. |
+| `whatif` | yes | `true` | Dry run. |
+
+An address counts as used if it is in the From, To, Cc, Bcc or
+`X-Delivered-To` of any message outside Junk and Trash, or in the From of a
+message in Sent, across all history. The report From/To addresses, identities
+Fastmail marks undeletable, and wildcard identities are always kept. The report
+says whether each removed address was seen only in Junk/Trash or in no message.
 
 #### `require_known_correspondent` — the two-way filter
 
@@ -240,9 +258,11 @@ scripts/             PowerShell (pwsh) — cross-platform, run on ubuntu-latest
   FastmailJmap.psm1  shared JMAP transport + discovery logic + reporting
   Add-FromAddress.ps1
   Add-ReceivedFromAddresses.ps1
+  Remove-UnusedFromAddresses.ps1
   Send-SelfAlert.ps1
 tests/               Pester tests (*.Tests.ps1)
-mocks/               fake JMAP account (session.json + fixture.json)
+mocks/               fake JMAP account (session.json + fixture.json);
+                     mocks/remove-unused/ is a second one for the removal workflow
 act/                 secrets template for local `act` runs
 ```
 
@@ -324,7 +344,8 @@ version, so it's not listed here.)
   repository-level copy (see [Setup](#setup--the-mail-environment-and-the-fastmail_api_token-secret)).
   A workflow started on another branch, or an older copy of one, gets no token.
 - **Only the owner can run the workflows that change the mail account.**
-  `add-from-address` and `add-received-from-addresses` begin with a step that
+  `add-from-address`, `add-received-from-addresses` and
+  `remove-unused-from-addresses` begin with a step that
   fails the run unless it is the owner's own: a manual run the owner started
   AND whose current attempt the owner started, or a scheduled run on its first
   attempt (or re-run by the owner). It is the first step, before the checkout

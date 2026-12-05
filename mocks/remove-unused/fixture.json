@@ -1,0 +1,32 @@
+{
+  "_comment": "Fake account for Remove-UnusedFromAddresses.ps1. Reserved example.* domains only. Unused (would be removed, in address order): nowhere@example.net (in no message), spamonly@example.net (only in Junk), trashonly@example.net (only in Trash). Kept: adam@ (mayDelete false), reports@ (report From/To), used@ (Inbox, also in Junk), sentfrom@ (From of a Sent message), cconly@ (Cc of an archived message), Mixed@ (X-Delivered-To in another case), *@ (wildcard).",
+  "identities": [
+    { "id": "i1", "email": "adam@example.net", "name": "Example User", "mayDelete": false },
+    { "id": "i2", "email": "reports@example.net", "name": "Example User", "mayDelete": true },
+    { "id": "i3", "email": "used@example.net", "name": "Example User", "mayDelete": true },
+    { "id": "i4", "email": "spamonly@example.net", "name": "Example User", "mayDelete": true },
+    { "id": "i5", "email": "trashonly@example.net", "name": "Example User", "mayDelete": true },
+    { "id": "i6", "email": "nowhere@example.net", "name": "Example User", "mayDelete": true },
+    { "id": "i7", "email": "sentfrom@example.net", "name": "Example User", "mayDelete": true },
+    { "id": "i8", "email": "*@example.net", "name": "Example User", "mayDelete": true },
+    { "id": "i9", "email": "cconly@example.net", "name": "Example User", "mayDelete": true },
+    { "id": "i10", "email": "Mixed@Example.net", "name": "Example User", "mayDelete": true }
+  ],
+  "mailboxes": [
+    { "id": "mb-inbox", "role": "inbox", "name": "Inbox" },
+    { "id": "mb-sent", "role": "sent", "name": "Sent" },
+    { "id": "mb-drafts", "role": "drafts", "name": "Drafts" },
+    { "id": "mb-junk", "role": "junk", "name": "Spam" },
+    { "id": "mb-trash", "role": "trash", "name": "Trash" },
+    { "id": "mb-archive", "role": "archive", "name": "Archive" }
+  ],
+  "emails": [
+    { "id": "s1", "_mailbox": "mb-sent", "from": [{ "name": "Example User", "email": "sentfrom@example.net" }], "to": [{ "name": "Bob", "email": "bob@example.com" }], "cc": [], "bcc": [] },
+    { "id": "e1", "_mailbox": "mb-inbox", "from": [{ "name": "Bob", "email": "bob@example.com" }], "to": [{ "name": "", "email": "used@example.net" }], "header:X-Delivered-To:asText:all": ["used@example.net"] },
+    { "id": "e2", "_mailbox": "mb-junk", "from": [{ "name": "Spam", "email": "offers@spam.example" }], "to": [{ "name": "", "email": "spamonly@example.net" }], "header:X-Delivered-To:asText:all": ["spamonly@example.net"] },
+    { "id": "e3", "_mailbox": "mb-trash", "from": [{ "name": "Shop", "email": "news@shop.example" }], "header:X-Delivered-To:asText:all": ["trashonly@example.net"] },
+    { "id": "e4", "_mailbox": "mb-archive", "from": [{ "name": "Carol", "email": "carol@example.org" }], "to": [{ "name": "", "email": "adam@example.net" }], "cc": [{ "name": "", "email": "cconly@example.net" }], "header:X-Delivered-To:asText:all": ["adam@example.net"] },
+    { "id": "e5", "_mailbox": "mb-inbox", "from": [{ "name": "Dave", "email": "dave@vendor.example" }], "header:X-Delivered-To:asText:all": ["MIXED@example.net"] },
+    { "id": "e6", "_mailbox": "mb-junk", "from": [{ "name": "Spam", "email": "offers@spam.example" }], "header:X-Delivered-To:asText:all": ["used@example.net"] }
+  ]
+}

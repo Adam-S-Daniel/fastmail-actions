@@ -124,16 +124,17 @@ BeforeDiscovery {
 
 Describe 'jobs that read a repository secret' -Skip:$script:YamlMissing {
     # -ForEach over an empty list generates no tests and passes silently, so
-    # prove discovery found the three jobs it should. (Discovery-time values
+    # prove discovery found the four jobs it should. (Discovery-time values
     # reach a test only through -ForEach.)
-    It 'discovered exactly the three mail jobs among <Jobs> jobs' -ForEach @(@{
+    It 'discovered exactly the four mail jobs among <Jobs> jobs' -ForEach @(@{
             Keys = @($script:SecretJobs | ForEach-Object { $_.Key } | Sort-Object)
             Jobs = $script:JobCount
         }) {
-        $Jobs | Should -BeGreaterThan 3
+        $Jobs | Should -BeGreaterThan 4
         $Keys | Should -Be @(
             'add-from-address.yml/add-from-address'
             'add-received-from-addresses.yml/add-received-from-addresses'
+            'remove-unused-from-addresses.yml/remove-unused-from-addresses'
             'send-self-alert.yml/send-self-alert'
         )
     }
