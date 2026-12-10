@@ -34,7 +34,7 @@ jodidaniel/jodidaniel.com AGENTS.md :: previously partner and
 Adam-S-Daniel/adam-agentskills plugins/adam-coding-anywhere/skills/github-actions-repo-settings/SKILL.md :: no longer accepted
 Adam-S-Daniel/adam-agentskills plugins/adam-coding-anywhere/skills/skills-doctor/SKILL.md :: in either no longer loads
 Adam-S-Daniel/adam-agentskills plugins/adam-coding-local/skills/migrate-claude-memory/SKILL.md :: 2.1.273 and later no longer loads
-Adam-S-Daniel/adam-agentskills AGENTS.md :: repos from 2026-11-02
+Adam-S-Daniel/adam-agentskills AGENTS.md :: repos from 2026-12-02
 
 # Quoted examples and example data.
 Adam-S-Daniel/adam-agentskills plugins/adam-anything-anywhere/skills/writing-adrs/SKILL.md :: No "as of today the build is broken"
@@ -45,7 +45,6 @@ Adam-S-Daniel/adam-agentskills plugins/adam-non-coding-local/skills/rename-pdfs/
 Adam-S-Daniel/adam-agentskills plugins/adam-coding-anywhere/skills/ci-job-performance/SKILL.md :: were measured
 Adam-S-Daniel/adam-agentskills plugins/adam-coding-local/skills/sync-cc-settings-between-wsl-and-windows/SKILL.md :: checked against the [settings reference]
 Adam-S-Daniel/ai-usage-dashboard AGENTS.md :: tested 2026-10-20
-Adam-S-Daniel/skills-evals AGENTS.md :: on 2 cores (2026-10-10)
 Adam-S-Daniel/cms-platform AGENTS.md :: owner decision 2026-10-05
 Adam-S-Daniel/cms-platform AGENTS.md :: the 2026-09-28
 Adam-S-Daniel/cms-platform AGENTS.md :: lint-locked (2026-08-20)

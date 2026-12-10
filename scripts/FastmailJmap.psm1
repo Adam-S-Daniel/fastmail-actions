@@ -168,8 +168,8 @@ function Invoke-Jmap {
 function Invoke-JmapMock {
     <#
       An in-memory fake JMAP server. Honors the method calls the scripts make
-      (Identity/get, Mailbox/get, Email/query, Email/get, Identity/set, Email/set,
-      EmailSubmission/set) against <MockDir>/fixture.json, then round-trips the
+      (Identity/get, Mailbox/get, Email/query, Email/get, Identity/set create and
+      destroy, Email/set, EmailSubmission/set) against <MockDir>/fixture.json, then round-trips the
       result through JSON so callers get PSCustomObjects/arrays like a real
       response. On Email/set it records the outgoing message to
       $env:FASTMAIL_MOCK_OUTBOX (one JSON object per line) so tests can assert the
@@ -192,11 +192,17 @@ function Invoke-JmapMock {
             'Email/query' {
                 $filter = Get-Prop $callArgs 'filter'
                 $inMailbox = if ($filter) { Get-Prop $filter 'inMailbox' } else { $null }
+                $otherThan = @(if ($filter) { Get-Prop $filter 'inMailboxOtherThan' | Where-Object { $_ } })
                 $after = if ($filter) { Get-Prop $filter 'after' } else { $null }
                 if ($inMailbox) {
                     $sel = @($fixture.emails | Where-Object { $_._mailbox -eq $inMailbox })
                 } else {
                     $sel = @($fixture.emails)
+                }
+                if ($otherThan.Count -gt 0) {
+                    # Each fixture email lives in exactly one mailbox, so "in at
+                    # least one mailbox not in the list" is "its mailbox is not".
+                    $sel = @($sel | Where-Object { $_._mailbox -notin $otherThan })
                 }
                 if ($after) {
                     $style = [System.Globalization.DateTimeStyles]::AdjustToUniversal -bor [System.Globalization.DateTimeStyles]::AssumeUniversal
@@ -248,7 +254,20 @@ function Invoke-JmapMock {
                         }
                     }
                 }
-                $responses += , @($name, @{ accountId = $Session.AccountId; created = $created; notCreated = $notCreated }, $callId)
+                $destroyed = @()
+                $notDestroyed = @{}
+                foreach ($id in @(Get-Prop $callArgs 'destroy' | Where-Object { $_ })) {
+                    $ident = $fixture.identities | Where-Object { $_.id -eq $id } | Select-Object -First 1
+                    if (-not $ident) {
+                        $notDestroyed[$id] = @{ type = 'notFound' }
+                    } elseif ((Test-HasKey $ident 'mayDelete') -and -not $ident.mayDelete) {
+                        # RFC 8621 6.3: an identity with mayDelete false is refused.
+                        $notDestroyed[$id] = @{ type = 'forbidden' }
+                    } else {
+                        $destroyed += $id
+                    }
+                }
+                $responses += , @($name, @{ accountId = $Session.AccountId; created = $created; notCreated = $notCreated; destroyed = $destroyed; notDestroyed = $notDestroyed }, $callId)
             }
             'Email/set' {
                 $create = Get-Prop $callArgs 'create'
@@ -473,6 +492,74 @@ function Select-NewIdentity {
     return @(@($Candidates) | Where-Object { -not $existing.Contains(([string]$_).ToLowerInvariant()) } | Sort-Object)
 }
 
+function Get-MessageAddress {
+    <# Every distinct address in the given fields of the given emails, lower
+       case. A field holds either address objects (from/to/cc/bcc) or raw
+       header strings (the X-Delivered-To header list). #>
+    param($Emails, [string[]]$Fields)
+    $set = [System.Collections.Generic.HashSet[string]]::new()
+    foreach ($e in @($Emails)) {
+        if ($null -eq $e) { continue }
+        foreach ($field in $Fields) {
+            if (-not $e.PSObject.Properties[$field]) { continue }
+            foreach ($v in @($e.$field)) {
+                if ($null -eq $v) { continue }
+                $raw = if ($v -is [string]) { $v } else { Get-Prop $v 'email' }
+                $a = ConvertTo-NormAddr $raw
+                if ($a) { [void]$set.Add($a) }
+            }
+        }
+    }
+    return @($set | Sort-Object)
+}
+
+function Get-MailAddressSet {
+    <#
+      Runs an Email/query with $Filter and collects every distinct address in
+      $Fields of the matching messages, fetching one batch at a time so a scan
+      of the whole account never holds every message at once.
+      Returns [pscustomobject]@{ Addresses (HashSet); MessageCount }.
+    #>
+    param($Session, $Filter, [string[]]$Fields)
+    $set = [System.Collections.Generic.HashSet[string]]::new()
+    $q = Get-EmailId -Session $Session -Filter $Filter -Max $null
+    $ids = @($q.Ids)
+    $step = $Session.MaxGet
+    for ($k = 0; $k -lt $ids.Count; $k += $step) {
+        $end = [Math]::Min($k + $step, $ids.Count) - 1
+        $batch = @(Get-FastmailEmail -Session $Session -Ids @($ids[$k..$end]) -Properties $Fields)
+        foreach ($a in @(Get-MessageAddress -Emails $batch -Fields $Fields)) { [void]$set.Add($a) }
+    }
+    return [pscustomobject]@{ Addresses = $set; MessageCount = $ids.Count }
+}
+
+function Select-UnusedIdentity {
+    <#
+      Identities whose address never appears in $SeenAddresses, minus the ones
+      that must stay: any address in $ProtectedAddresses, any identity the
+      server marks mayDelete false, and wildcard identities (*@domain), which
+      are not one address. Returns [pscustomobject]@{ Id; Address } sorted by
+      address. Comparison is case-insensitive.
+    #>
+    param($Identities, $SeenAddresses, $ProtectedAddresses)
+    $seen = [System.Collections.Generic.HashSet[string]]::new()
+    foreach ($a in @($SeenAddresses)) { if ($a) { [void]$seen.Add(([string]$a).ToLowerInvariant()) } }
+    $keep = [System.Collections.Generic.HashSet[string]]::new()
+    foreach ($a in @($ProtectedAddresses)) { if ($a) { [void]$keep.Add(([string]$a).ToLowerInvariant()) } }
+    $out = @()
+    foreach ($i in @($Identities)) {
+        if ($null -eq $i) { continue }
+        $email = [string](Get-Prop $i 'email')
+        if (-not $email) { continue }
+        $addr = $email.ToLowerInvariant()
+        if ($addr.Contains('*')) { continue }
+        if ((Test-HasKey $i 'mayDelete') -and -not (Get-Prop $i 'mayDelete')) { continue }
+        if ($keep.Contains($addr) -or $seen.Contains($addr)) { continue }
+        $out += [pscustomobject]@{ Id = [string](Get-Prop $i 'id'); Address = $email }
+    }
+    return @($out | Sort-Object Address)
+}
+
 # --- the mutating operation ---
 
 function Add-FastmailIdentity {
@@ -550,6 +637,42 @@ function Add-FastmailIdentity {
             } else {
                 $results += [pscustomobject]@{ Address = $email; Status = 'failed'; Detail = 'no result returned' }
             }
+        }
+    }
+    return $results
+}
+
+function Remove-FastmailIdentity {
+    <#
+      Destroy the given identities ([pscustomobject]@{ Id; Address }).
+      Returns a list of [pscustomobject]@{ Address; Status; Detail } where Status
+      is one of would-remove / removed / failed. With -Apply it performs the
+      Identity/set destroy; without it, it reports would-remove.
+    #>
+    param(
+        $Session,
+        $Identities,
+        [switch]$Apply
+    )
+    $targets = @($Identities | Where-Object { $null -ne $_ })
+    if (-not $Apply) {
+        return @($targets | ForEach-Object { [pscustomobject]@{ Address = $_.Address; Status = 'would-remove'; Detail = '' } })
+    }
+    if ($targets.Count -eq 0) { return @() }
+    $resp = Invoke-Jmap -Session $Session -MethodCalls @(, @('Identity/set', @{ accountId = $Session.AccountId; destroy = @($targets | ForEach-Object { $_.Id }) }, '0'))
+    $setres = $resp[0][1]
+    $destroyed = [System.Collections.Generic.HashSet[string]]::new()
+    foreach ($d in @(Get-Prop $setres 'destroyed')) { if ($d) { [void]$destroyed.Add([string]$d) } }
+    $notDestroyed = Get-Prop $setres 'notDestroyed'
+    $results = @()
+    foreach ($t in $targets) {
+        if ($destroyed.Contains($t.Id)) {
+            $results += [pscustomobject]@{ Address = $t.Address; Status = 'removed'; Detail = "id=$($t.Id)" }
+        } elseif (Test-HasKey $notDestroyed $t.Id) {
+            $type = Get-Prop (Get-Prop $notDestroyed $t.Id) 'type'; if (-not $type) { $type = 'unknown error' }
+            $results += [pscustomobject]@{ Address = $t.Address; Status = 'failed'; Detail = $type }
+        } else {
+            $results += [pscustomobject]@{ Address = $t.Address; Status = 'failed'; Detail = 'no result returned' }
         }
     }
     return $results
@@ -696,6 +819,105 @@ function New-IdentityReport {
     return [pscustomobject]@{ Text = $text; Html = $h.ToString() }
 }
 
+function New-RemovalReport {
+    <#
+      Returns [pscustomobject]@{ Text; Html } for remove-unused-from-addresses:
+      run link, mode, summary lines, the removed / would-remove list (each with
+      its reason), the ones left for a later run by the cap, then failures.
+      Emailed by Send-FastmailReport, never logged.
+    #>
+    param(
+        $Results,
+        [hashtable]$Reasons,          # address (lower case) -> reason text
+        [string[]]$Deferred,          # left for a later run by the cap
+        [switch]$WhatIf,
+        [string]$Title = 'Fastmail From addresses',
+        [string]$RunUrl,
+        [string[]]$SummaryLines
+    )
+    $mode = if ($WhatIf) { 'DRY RUN (whatif) - no changes made' } else { 'APPLIED - changes committed' }
+    $done = @($Results | Where-Object { $_.Status -in 'removed', 'would-remove' })
+    $failed = @($Results | Where-Object { $_.Status -eq 'failed' })
+    $later = @($Deferred | Where-Object { $_ })
+    $verb = if ($WhatIf) { 'Would be removed' } else { 'Removed' }
+    $why = {
+        param($a)
+        $k = ([string]$a).ToLowerInvariant()
+        if ($Reasons -and $Reasons.ContainsKey($k)) { return $Reasons[$k] }
+        return ''
+    }
+
+    $t = @()
+    if ($RunUrl) { $t += "Run: $RunUrl"; $t += "" }
+    $t += $Title
+    $t += ('=' * $Title.Length)
+    $t += ""
+    $t += "Mode: $mode"
+    $t += ""
+    if ($SummaryLines) { $t += $SummaryLines; $t += "" }
+    $t += "${verb} ($($done.Count)):"
+    if ($done.Count) {
+        foreach ($r in $done) {
+            $parts = @(@((& $why $r.Address), $r.Detail) | Where-Object { $_ })
+            $suffix = if ($parts.Count) { "  ($($parts -join '; '))" } else { '' }
+            $t += "  - $($r.Address)$suffix"
+        }
+    } else { $t += "  (none)" }
+    if ($later.Count) {
+        $t += ""
+        $t += "Left for a later run by the per-run cap ($($later.Count)):"
+        foreach ($a in $later) {
+            $w = & $why $a
+            $suffix = if ($w) { "  ($w)" } else { '' }
+            $t += "  - $a$suffix"
+        }
+    }
+    if ($failed.Count) {
+        $t += ""
+        $t += "Failed ($($failed.Count)):"
+        foreach ($r in $failed) { $t += "  - $($r.Address) ($($r.Detail))" }
+    }
+    $text = ($t -join "`n")
+
+    $badgeStyle = if ($WhatIf) { 'background:#ddf4ff;color:#0969da;' } else { 'background:#dafbe1;color:#1a7f37;' }
+    $badgeText = if ($WhatIf) { 'DRY RUN' } else { 'APPLIED' }
+    $h = New-Object System.Text.StringBuilder
+    [void]$h.Append('<div style="font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#1f2328;max-width:640px;margin:0;line-height:1.5;font-size:14px;">')
+    [void]$h.Append("<h2 style=""margin:0 0 8px;font-size:20px;"">$(ConvertTo-HtmlEncoded $Title)</h2>")
+    [void]$h.Append("<div style=""margin:0 0 16px;""><span style=""display:inline-block;padding:2px 10px;border-radius:12px;font-size:12px;font-weight:600;$badgeStyle"">$badgeText</span>")
+    if ($RunUrl) {
+        [void]$h.Append("<a href=""$(ConvertTo-HtmlEncoded $RunUrl)"" style=""margin-left:12px;font-size:13px;color:#0969da;text-decoration:none;"">View workflow run &#8599;</a>")
+    }
+    [void]$h.Append('</div>')
+    if ($SummaryLines) {
+        [void]$h.Append('<div style="background:#f6f8fa;border:1px solid #d0d7de;border-radius:6px;padding:10px 14px;font-size:13px;color:#57606a;margin:0 0 16px;">')
+        foreach ($line in $SummaryLines) { if ($line) { [void]$h.Append("<div>$(ConvertTo-HtmlEncoded $line)</div>") } }
+        [void]$h.Append('</div>')
+    }
+    $section = {
+        param([string]$Heading, $Rows, [string]$Color)
+        $style = if ($Color) { "color:$Color;" } else { '' }
+        [void]$h.Append("<h3 style=""font-size:15px;margin:16px 0 6px;$style"">$(ConvertTo-HtmlEncoded $Heading) <span style=""color:#8b949e;font-weight:400;"">($(@($Rows).Count))</span></h3>")
+        if (@($Rows).Count) {
+            [void]$h.Append('<table style="border-collapse:collapse;width:100%;font-size:13px;">')
+            foreach ($row in @($Rows)) {
+                [void]$h.Append("<tr><td style=""border-bottom:1px solid #eaeef2;padding:4px 8px;""><code>$(ConvertTo-HtmlEncoded $row[0])</code></td><td style=""border-bottom:1px solid #eaeef2;padding:4px 8px;color:#57606a;"">$(ConvertTo-HtmlEncoded $row[1])</td></tr>")
+            }
+            [void]$h.Append('</table>')
+        } else { [void]$h.Append('<p style="color:#8b949e;margin:0;">none</p>') }
+    }
+    & $section $verb @($done | ForEach-Object { , @($_.Address, (@(@((& $why $_.Address), $_.Detail) | Where-Object { $_ }) -join '; ')) }) ''
+    if ($later.Count) {
+        & $section 'Left for a later run by the per-run cap' @($later | ForEach-Object { , @($_, (& $why $_)) }) ''
+    }
+    if ($failed.Count) {
+        & $section 'Failed' @($failed | ForEach-Object { , @($_.Address, $_.Detail) }) '#cf222e'
+    }
+    [void]$h.Append('<p style="color:#8b949e;font-size:12px;margin-top:22px;border-top:1px solid #eaeef2;padding-top:10px;">Sent by fastmail-actions.</p>')
+    [void]$h.Append('</div>')
+    return [pscustomobject]@{ Text = $text; Html = $h.ToString() }
+}
+
 # --- send the report over JMAP EmailSubmission ---
 
 function Send-FastmailReport {
@@ -784,4 +1006,5 @@ Export-ModuleMember -Function `
     Get-IdentityIdForEmail, Get-EmailId, Get-FastmailEmail, `
     ConvertTo-NormAddr, Get-DeliveredMap, Get-SentRecipientAddress, `
     Select-KnownCorrespondent, Select-NewIdentity, Add-FastmailIdentity, `
-    New-IdentityReport, Send-FastmailReport
+    Get-MessageAddress, Get-MailAddressSet, Select-UnusedIdentity, Remove-FastmailIdentity, `
+    New-IdentityReport, New-RemovalReport, Send-FastmailReport
