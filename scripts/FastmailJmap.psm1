@@ -247,6 +247,8 @@ function Invoke-JmapMock {
                         $bad = @($names | Where-Object { $_ -notin 'email', 'name', 'replyTo', 'bcc', 'textSignature', 'htmlSignature' })
                         if ($bad.Count -gt 0) {
                             $notCreated[$k] = @{ type = 'invalidProperties'; properties = $bad; description = "Field '$($bad[0])' in 'identity' is not a valid field" }
+                        } elseif ($addr -like 'overquota-*') {
+                            $notCreated[$k] = @{ type = 'overQuota'; description = 'mock quota' }
                         } elseif ($addr -like 'rejected-*') {
                             $notCreated[$k] = @{ type = 'invalidProperties'; properties = @('email'); description = 'mock rejection' }
                         } else {
