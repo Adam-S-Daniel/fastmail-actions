@@ -138,4 +138,48 @@ Describe 'Add-ReceivedFromAddresses.ps1 (mock mode)' {
         ($out | Out-String) | Should -Not -Match 'rejected-one'
         ($out | Out-String) | Should -Not -Match 'mock rejection'
     }
+
+    Context 'exit code when adds fail (issue 72)' {
+        BeforeAll {
+            function Invoke-WithRejects {
+                param([string[]]$Addresses)
+                $dir = Join-Path ([System.IO.Path]::GetTempPath()) ("od-mock-{0}" -f ([guid]::NewGuid().ToString('N')))
+                Copy-Item -Recurse $script:MockDir $dir
+                $fx = Get-Content -Raw (Join-Path $dir 'fixture.json') | ConvertFrom-Json -AsHashtable
+                $n = 20
+                foreach ($a in $Addresses) {
+                    $fx.emails += @{ id = "e$n"; _mailbox = 'mb-inbox'; receivedAt = '2025-06-05T10:00:00Z'
+                        from = @(@{ name = 'Bob'; email = 'bob@example.com' })
+                        'header:X-Delivered-To:asText:all' = @($a) }
+                    $n++
+                }
+                $fx | ConvertTo-Json -Depth 20 | Set-Content (Join-Path $dir 'fixture.json')
+                $outbox = Join-Path ([System.IO.Path]::GetTempPath()) ("od-{0}.jsonl" -f ([guid]::NewGuid().ToString('N')))
+                $out = & pwsh -NoProfile -Command {
+                    param($ScriptPath, $MockDir, $Outbox)
+                    $env:FASTMAIL_MOCK_OUTBOX = $Outbox
+                    $env:FASTMAIL_REPORT_FROM = 'reports@example.net'
+                    $env:FASTMAIL_REPORT_TO = 'reports@example.net'
+                    & $ScriptPath -MockDir $MockDir -MinDate ([datetime]'2000-01-01') *>&1 | Out-String
+                    "EXIT=$LASTEXITCODE"
+                } -args $script:Script, $dir, $outbox
+                Remove-Item -Recurse -Force $dir, $outbox -ErrorAction SilentlyContinue
+                return ($out | Out-String)
+            }
+        }
+
+        It 'warns and exits 0 when every failure is overQuota' {
+            $out = Invoke-WithRejects -Addresses 'overquota-one@example.net', 'overquota-two@example.net'
+            $out | Should -Match '2 identity add\(s\) failed \(error types: overQuota\)'
+            $out | Should -Match '::warning::'
+            $out | Should -Match 'EXIT=0'
+            $out | Should -Not -Match 'overquota-one'
+        }
+
+        It 'still exits 1 when a non-quota failure is mixed in' {
+            $out = Invoke-WithRejects -Addresses 'overquota-one@example.net', 'rejected-one@example.net'
+            $out | Should -Match 'error types: invalidProperties, overQuota'
+            $out | Should -Match 'EXIT=1'
+        }
+    }
 }
