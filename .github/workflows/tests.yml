@@ -171,6 +171,18 @@ jobs:
         shell: pwsh
         env:
           FASTMAIL_MOCK_DIR: ${{ github.workspace }}/mocks
+          # Every test file the suite must run. Invoke-Pester runs whatever is
+          # under ./tests, so a deleted or renamed file would otherwise pass
+          # silently. Adding, renaming or removing a test file means editing
+          # this list in the same commit.
+          EXPECTED_TEST_FILES: |
+            Add-FromAddress.Tests.ps1
+            Add-ReceivedFromAddresses.Tests.ps1
+            FastmailJmap.Tests.ps1
+            Remove-UnusedFromAddresses.Tests.ps1
+            Send-SelfAlert.Tests.ps1
+            WorkflowOwnerGuard.Tests.ps1
+            WorkflowPins.Tests.ps1
         run: |
           # The runner image ships its own Pester; load the pinned one by version.
           Import-Module Pester -RequiredVersion 6.3.0
@@ -178,10 +190,19 @@ jobs:
           $cfg = New-PesterConfiguration
           $cfg.Run.Path = './tests'
           $cfg.Run.Exit = $true
+          $cfg.Run.PassThru = $true
           $cfg.Output.Verbosity = 'Detailed'
           $cfg.TestResult.Enabled = $true
           $cfg.TestResult.OutputPath = 'testResults.xml'
-          Invoke-Pester -Configuration $cfg
+          $run = Invoke-Pester -Configuration $cfg
+          $expected = @($env:EXPECTED_TEST_FILES -split "`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ } | Sort-Object)
+          $ran = @($run.Containers | Where-Object { $_.Type -eq 'File' -and $_.Result -eq 'Passed' -and $_.PassedCount -gt 0 } | ForEach-Object { Split-Path -Leaf $_.Item } | Sort-Object)
+          $missing = @($expected | Where-Object { $ran -cnotcontains $_ })
+          $extra = @($ran | Where-Object { $expected -cnotcontains $_ })
+          foreach ($f in $missing) { Write-Host "::error::expected test file did not run and pass: $f" }
+          foreach ($f in $extra) { Write-Host "::error::test file is not in EXPECTED_TEST_FILES: $f" }
+          if ($missing.Count -or $extra.Count -or $expected.Count -eq 0) { exit 1 }
+          "test files run and passed: $($ran.Count) of $($expected.Count) expected"
 
       - name: Upload test results
         if: always() && steps.salient.outputs.run == 'true'
