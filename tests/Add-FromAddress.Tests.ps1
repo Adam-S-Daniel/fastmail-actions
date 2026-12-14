@@ -67,4 +67,22 @@ Describe 'Add-FromAddress.ps1 (mock mode)' {
         $res.ReportBody | Should -Match 'adam@example\.net'
         $res.Stdout | Should -Not -Match '@example\.'
     }
+
+    It 'logs the error type and exits 1, never the address, when an add is rejected' {
+        $outbox = Join-Path ([System.IO.Path]::GetTempPath()) ("of-{0}.jsonl" -f ([guid]::NewGuid().ToString('N')))
+        $out = & pwsh -NoProfile -Command {
+            param($ScriptPath, $MockDir, $Outbox)
+            $env:FASTMAIL_MOCK_OUTBOX = $Outbox
+            $env:FASTMAIL_REPORT_FROM = 'reports@example.net'
+            $env:FASTMAIL_REPORT_TO = 'reports@example.net'
+            & $ScriptPath -Address 'rejected-one@example.net' -MockDir $MockDir *>&1 | Out-String
+            "EXIT=$LASTEXITCODE"
+        } -args $script:Script, $script:MockDir, $outbox
+        Remove-Item $outbox -ErrorAction SilentlyContinue
+        $text = ($out | Out-String)
+        $text | Should -Match 'identity adds failed \(error types: invalidProperties\)'
+        $text | Should -Match 'EXIT=1'
+        $text | Should -Not -Match 'rejected-one'
+        $text | Should -Not -Match 'mock rejection'
+    }
 }

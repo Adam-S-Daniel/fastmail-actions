@@ -78,4 +78,8 @@ Send-FastmailReport -Session $session -From $from -To $to `
     -Identities $identities -Mailboxes $mailboxes | Out-Null
 
 Write-Host "add-from-address complete (mode: $modeText). Report emailed to the configured recipient."
-if ($results | Where-Object { $_.Status -eq 'failed' }) { exit 1 }
+$failTypes = @(Get-FailedResultType -Results $results)
+if ($failTypes.Count -gt 0) {
+    Write-Host "add-from-address: identity adds failed (error types: $($failTypes -join ', ')). Details are in the emailed report."
+    exit 1
+}

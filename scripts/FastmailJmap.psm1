@@ -644,6 +644,22 @@ function Add-FastmailIdentity {
     return $results
 }
 
+function Get-FailedResultType {
+    <#
+      The distinct error types among failed results, for the PUBLIC run log.
+      A failed result's Detail is "<type>[ (<properties>)][: <description>]".
+      Only the leading type (letters and spaces) is safe to print: the address,
+      the description and HOW MANY failed are mailbox data and stay in the
+      emailed report. Returns an empty array when nothing failed, and for a
+      $null result list (a function that returned no results at all).
+    #>
+    param($Results)
+    $failed = @($Results | Where-Object { $null -ne $_ -and $_.Status -eq 'failed' })
+    return @($failed | ForEach-Object {
+            if ("$($_.Detail)" -match '^[A-Za-z][A-Za-z ]*') { $Matches[0].Trim() } else { 'unknown error' }
+        } | Sort-Object -Unique)
+}
+
 function Remove-FastmailIdentity {
     <#
       Destroy the given identities ([pscustomobject]@{ Id; Address }).
@@ -1009,4 +1025,5 @@ Export-ModuleMember -Function `
     ConvertTo-NormAddr, Get-DeliveredMap, Get-SentRecipientAddress, `
     Select-KnownCorrespondent, Select-NewIdentity, Add-FastmailIdentity, `
     Get-MessageAddress, Get-MailAddressSet, Select-UnusedIdentity, Remove-FastmailIdentity, `
+    Get-FailedResultType, `
     New-IdentityReport, New-RemovalReport, Send-FastmailReport

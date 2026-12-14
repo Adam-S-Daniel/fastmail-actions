@@ -171,14 +171,13 @@ Send-FastmailReport -Session $session -From $from -To $to `
     -Identities $identities -Mailboxes $mailboxes | Out-Null
 
 Write-Host "add-received-from-addresses complete (mode: $modeText). Report emailed to the configured recipient."
-$failedResults = @($results | Where-Object { $_.Status -eq 'failed' })
-if ($failedResults.Count -gt 0) {
+$uniqueTypes = @(Get-FailedResultType -Results $results)
+if ($uniqueTypes.Count -gt 0) {
     # A bare exit 1 after "complete" left scheduled failures undiagnosable
-    # (issue 72). Log the count and Fastmail's error types only: the address and
-    # the free-text description are personal data and stay in the emailed report.
-    $failTypes = @($failedResults | ForEach-Object { if ("$($_.Detail)" -match '^[A-Za-z][A-Za-z ]*') { $Matches[0].Trim() } else { 'unknown error' } })
-    $uniqueTypes = @($failTypes | Sort-Object -Unique)
-    Write-Host "add-received-from-addresses: $($failedResults.Count) identity add(s) failed (error types: $($uniqueTypes -join ', ')). Details are in the emailed report."
+    # (issue 72). Log Fastmail's error types only: the address, the free-text
+    # description and the number that failed (a funnel count) are mailbox data
+    # and stay in the emailed report.
+    Write-Host "add-received-from-addresses: identity adds failed (error types: $($uniqueTypes -join ', ')). Details are in the emailed report."
     # An account at its identity limit rejects every add with overQuota, on every
     # daily run, until identities are removed (remove-unused-from-addresses). That
     # is a standing condition, not a broken run: say so as a warning annotation
