@@ -97,6 +97,7 @@ jobs:
       # script) and the display name is masked, so no personal data hits the log.
       - name: Discover and add received-from addresses
         shell: pwsh
+        timeout-minutes: 15
         env:
           FASTMAIL_API_TOKEN: ${{ secrets.FASTMAIL_API_TOKEN }}
           FASTMAIL_REPORT_FROM: ${{ secrets.FASTMAIL_REPORT_FROM }}

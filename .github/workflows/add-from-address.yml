@@ -80,6 +80,7 @@ jobs:
       # script) and masked immediately, so addresses never appear in the log.
       - name: Add From address
         shell: pwsh
+        timeout-minutes: 15
         env:
           FASTMAIL_API_TOKEN: ${{ secrets.FASTMAIL_API_TOKEN }}
           FASTMAIL_REPORT_FROM: ${{ secrets.FASTMAIL_REPORT_FROM }}

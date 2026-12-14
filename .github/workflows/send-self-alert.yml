@@ -57,6 +57,7 @@ jobs:
       # script, so the rendered command never echoes them.
       - name: Send self-alert
         shell: pwsh
+        timeout-minutes: 10
         env:
           FASTMAIL_API_TOKEN: ${{ secrets.FASTMAIL_API_TOKEN }}
           SELF_ALERT_FROM: ${{ secrets.SELF_ALERT_FROM }}

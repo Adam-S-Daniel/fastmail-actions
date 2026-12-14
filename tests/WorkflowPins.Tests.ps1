@@ -176,3 +176,30 @@ Describe 'PowerShell modules installed in workflows are pinned' -Skip:$script:Ya
         $bad | Should -BeNullOrEmpty
     }
 }
+
+Describe 'mail steps are bounded by a step-level timeout' -Skip:$script:YamlMissing {
+    # No JMAP call sets its own timeout, so a stalled one would hold the job for
+    # the 360-minute default. The limit sits on the STEP: a step that times out
+    # fails the run, which the scheduled-run health audit counts; a job-level
+    # timeout ends the run `cancelled`, which it does not.
+    It 'every step that is handed the Fastmail token sets timeout-minutes, and its job sets none' {
+        $bad = @()
+        $seen = 0
+        foreach ($f in Get-ChildItem $script:WorkflowDir -File | Where-Object { $_.Extension -cin '.yml', '.yaml' }) {
+            $wf = ConvertFrom-Yaml (Get-Content -Raw $f.FullName)
+            foreach ($jobKey in @($wf['jobs'].Keys)) {
+                $job = $wf['jobs'][$jobKey]
+                $mailSteps = @(@($job['steps']) | Where-Object { $_ -and $_['env'] -and (@($_['env'].Keys) -ccontains 'FASTMAIL_API_TOKEN') })
+                if ($mailSteps.Count -eq 0) { continue }
+                foreach ($step in $mailSteps) {
+                    $seen++
+                    $limit = $step['timeout-minutes']
+                    if (-not ($limit -is [int] -and $limit -ge 1)) { $bad += "$($f.Name)/$jobKey step '$($step['name'])' has no timeout-minutes" }
+                }
+                if (@($job.Keys) -ccontains 'timeout-minutes') { $bad += "$($f.Name)/$jobKey sets a job-level timeout-minutes" }
+            }
+        }
+        $seen | Should -BeGreaterThan 0
+        $bad | Should -BeNullOrEmpty
+    }
+}
