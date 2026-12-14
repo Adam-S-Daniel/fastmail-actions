@@ -24,6 +24,10 @@ $script:Using = @(
     'urn:ietf:params:jmap:submission'
 )
 $script:DeliveredToProp = 'header:X-Delivered-To:asText:all'
+# Seconds one JMAP HTTP request may take before it is abandoned. Without it a
+# stalled request waits for the step's timeout-minutes. A proposal, not a
+# measurement: no single-request duration from a real run has been recorded.
+$script:HttpTimeoutSec = 120
 
 # --- small helpers that work for both hashtables (mock inputs) and
 #     PSCustomObjects (parsed JSON responses) ---
@@ -102,6 +106,11 @@ function Get-SafeHttpError {
     }
     $m = "$Context failed"
     if ($code) { $m += " (HTTP $code)" }
+    elseif ($ErrorRecord.Exception -is [System.TimeoutException] -or
+        $ErrorRecord.Exception -is [System.Threading.Tasks.TaskCanceledException] -or
+        $ErrorRecord.Exception.InnerException -is [System.TimeoutException]) {
+        $m += " (no response within $($script:HttpTimeoutSec) s)"
+    }
     if ($type) { $m += " [$type]" }
     return $m
 }
@@ -118,7 +127,7 @@ function New-JmapSession {
         try {
             # No redirects: PowerShell would forward the bearer token across a
             # redirect to an attacker-chosen host.
-            $session = Invoke-RestMethod -Uri $script:SessionUrl -Headers $headers -Method Get -MaximumRedirection 0
+            $session = Invoke-RestMethod -Uri $script:SessionUrl -Headers $headers -Method Get -MaximumRedirection 0 -TimeoutSec $script:HttpTimeoutSec
         } catch {
             throw (Get-SafeHttpError -ErrorRecord $_ -Context 'Fastmail JMAP session request')
         }
@@ -157,7 +166,7 @@ function Invoke-Jmap {
         # Serialize inside the try so a serialization error (the payload can hold
         # report addresses) is reduced to a sanitized message, not printed raw.
         $body = $payload | ConvertTo-Json -Depth 20
-        $resp = Invoke-RestMethod -Uri $Session.ApiUrl -Headers $headers -Method Post -Body $body
+        $resp = Invoke-RestMethod -Uri $Session.ApiUrl -Headers $headers -Method Post -Body $body -TimeoutSec $script:HttpTimeoutSec
     } catch {
         throw (Get-SafeHttpError -ErrorRecord $_ -Context 'Fastmail JMAP request')
     }

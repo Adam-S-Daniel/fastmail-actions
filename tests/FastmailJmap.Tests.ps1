@@ -184,3 +184,45 @@ Describe 'Get-FailedResultType' {
         @(Get-FailedResultType -Results $null).Count | Should -Be 0
     }
 }
+
+Describe 'JMAP HTTP requests are bounded' {
+    # A loopback listener that accepts connections and never answers: the
+    # kernel completes the handshake, so the request stalls waiting for a reply.
+    BeforeAll {
+        $script:SavedMockDir = $env:FASTMAIL_MOCK_DIR
+        $env:FASTMAIL_MOCK_DIR = $null
+        $script:Listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
+        $script:Listener.Start()
+        $script:Port = $script:Listener.LocalEndpoint.Port
+        $script:Mod = Get-Module FastmailJmap
+        $script:SavedTimeout = & $script:Mod { $script:HttpTimeoutSec }
+        $script:SavedSessionUrl = & $script:Mod { $script:SessionUrl }
+        & $script:Mod { $script:HttpTimeoutSec = 2 }
+    }
+    AfterAll {
+        & $script:Mod { $script:HttpTimeoutSec = $args[0]; $script:SessionUrl = $args[1] } $script:SavedTimeout $script:SavedSessionUrl
+        $script:Listener.Stop()
+        $env:FASTMAIL_MOCK_DIR = $script:SavedMockDir
+    }
+
+    It 'sets a default bound' {
+        $script:SavedTimeout | Should -BeOfType [int]
+        $script:SavedTimeout | Should -BeGreaterThan 0
+    }
+
+    It 'a stalled API request throws the sanitized error within the bound' {
+        $session = [pscustomobject]@{ Token = 'not-a-token'; ApiUrl = "http://127.0.0.1:$($script:Port)/api"; AccountId = 'a' }
+        $sw = [System.Diagnostics.Stopwatch]::StartNew()
+        { Invoke-Jmap -Session $session -MethodCalls @(, @('Identity/get', @{}, '0')) } |
+            Should -Throw -ExpectedMessage 'Fastmail JMAP request failed (no response within 2 s)'
+        $sw.Elapsed.TotalSeconds | Should -BeLessThan 20
+    }
+
+    It 'a stalled session request throws the sanitized error within the bound' {
+        & $script:Mod { $script:SessionUrl = $args[0] } "http://127.0.0.1:$($script:Port)/session"
+        $sw = [System.Diagnostics.Stopwatch]::StartNew()
+        { New-JmapSession -Token 'not-a-token' } |
+            Should -Throw -ExpectedMessage 'Fastmail JMAP session request failed (no response within 2 s)'
+        $sw.Elapsed.TotalSeconds | Should -BeLessThan 20
+    }
+}
