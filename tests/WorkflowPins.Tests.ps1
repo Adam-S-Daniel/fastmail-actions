@@ -203,3 +203,20 @@ Describe 'mail steps are bounded by a step-level timeout' -Skip:$script:YamlMiss
         $bad | Should -BeNullOrEmpty
     }
 }
+
+Describe 'tests.yml salient paths' -Skip:$script:YamlMissing {
+    # tests.yml filters push with on.push.paths and pull_request inside the job
+    # (a required check cannot use on.paths). The two lists must stay equal, or
+    # a change is tested on one event and skipped on the other.
+    It 'SALIENT_PATHS in the salient step equals on.push.paths' {
+        $wf = ConvertFrom-Yaml (Get-Content -Raw (Join-Path $script:WorkflowDir 'tests.yml'))
+        # powershell-yaml reads the bare key `on` as the YAML 1.1 boolean true.
+        $on = if ($wf.ContainsKey('on')) { $wf['on'] } else { $wf[$true] }
+        $pushPaths = @($on['push']['paths'])
+        $step = @($wf['jobs']['pester']['steps']) | Where-Object { $_['id'] -ceq 'salient' }
+        @($step).Count | Should -Be 1
+        $salient = @($step['env']['SALIENT_PATHS'] -split "`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+        $pushPaths.Count | Should -BeGreaterThan 0
+        ($salient | Sort-Object) -join ',' | Should -BeExactly (($pushPaths | Sort-Object) -join ',')
+    }
+}
