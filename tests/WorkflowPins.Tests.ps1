@@ -147,3 +147,76 @@ Describe 'tests.yml salient step sees both sides of a rename' -Skip:$script:Yaml
         }
     }
 }
+
+Describe 'PowerShell modules installed in workflows are pinned' -Skip:$script:YamlMissing {
+    # Nothing automated reviews a PowerShell Gallery release, so a floating
+    # Install-Module adopts one the day it ships. Parsed with the PowerShell
+    # parser, not a line scan: a comment or a string naming the parameter does
+    # not count.
+    It 'every Install-Module call in a pwsh step passes -RequiredVersion' {
+        $bad = @()
+        $seen = 0
+        foreach ($f in Get-ChildItem $script:WorkflowDir -File | Where-Object { $_.Extension -cin '.yml', '.yaml' }) {
+            $wf = ConvertFrom-Yaml (Get-Content -Raw $f.FullName)
+            foreach ($job in $wf['jobs'].Values) {
+                foreach ($step in @($job['steps']) | Where-Object { $_ }) {
+                    if (-not $step['run'] -or $step['shell'] -cne 'pwsh') { continue }
+                    $tokens = $null; $errors = $null
+                    $ast = [System.Management.Automation.Language.Parser]::ParseInput($step['run'], [ref]$tokens, [ref]$errors)
+                    $calls = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Install-Module' }, $true)
+                    foreach ($c in $calls) {
+                        $seen++
+                        $params = @($c.CommandElements | Where-Object { $_ -is [System.Management.Automation.Language.CommandParameterAst] } | ForEach-Object { $_.ParameterName })
+                        if ($params -notcontains 'RequiredVersion') { $bad += "$($f.Name): $($c.Extent.Text)" }
+                    }
+                }
+            }
+        }
+        $seen | Should -BeGreaterThan 0
+        $bad | Should -BeNullOrEmpty
+    }
+}
+
+Describe 'mail steps are bounded by a step-level timeout' -Skip:$script:YamlMissing {
+    # No JMAP call sets its own timeout, so a stalled one would hold the job for
+    # the 360-minute default. The limit sits on the STEP: a step that times out
+    # fails the run, which the scheduled-run health audit counts; a job-level
+    # timeout ends the run `cancelled`, which it does not.
+    It 'every step that is handed the Fastmail token sets timeout-minutes, and its job sets none' {
+        $bad = @()
+        $seen = 0
+        foreach ($f in Get-ChildItem $script:WorkflowDir -File | Where-Object { $_.Extension -cin '.yml', '.yaml' }) {
+            $wf = ConvertFrom-Yaml (Get-Content -Raw $f.FullName)
+            foreach ($jobKey in @($wf['jobs'].Keys)) {
+                $job = $wf['jobs'][$jobKey]
+                $mailSteps = @(@($job['steps']) | Where-Object { $_ -and $_['env'] -and (@($_['env'].Keys) -ccontains 'FASTMAIL_API_TOKEN') })
+                if ($mailSteps.Count -eq 0) { continue }
+                foreach ($step in $mailSteps) {
+                    $seen++
+                    $limit = $step['timeout-minutes']
+                    if (-not ($limit -is [int] -and $limit -ge 1)) { $bad += "$($f.Name)/$jobKey step '$($step['name'])' has no timeout-minutes" }
+                }
+                if (@($job.Keys) -ccontains 'timeout-minutes') { $bad += "$($f.Name)/$jobKey sets a job-level timeout-minutes" }
+            }
+        }
+        $seen | Should -BeGreaterThan 0
+        $bad | Should -BeNullOrEmpty
+    }
+}
+
+Describe 'tests.yml salient paths' -Skip:$script:YamlMissing {
+    # tests.yml filters push with on.push.paths and pull_request inside the job
+    # (a required check cannot use on.paths). The two lists must stay equal, or
+    # a change is tested on one event and skipped on the other.
+    It 'SALIENT_PATHS in the salient step equals on.push.paths' {
+        $wf = ConvertFrom-Yaml (Get-Content -Raw (Join-Path $script:WorkflowDir 'tests.yml'))
+        # powershell-yaml reads the bare key `on` as the YAML 1.1 boolean true.
+        $on = if ($wf.ContainsKey('on')) { $wf['on'] } else { $wf[$true] }
+        $pushPaths = @($on['push']['paths'])
+        $step = @($wf['jobs']['pester']['steps']) | Where-Object { $_['id'] -ceq 'salient' }
+        @($step).Count | Should -Be 1
+        $salient = @($step['env']['SALIENT_PATHS'] -split "`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+        $pushPaths.Count | Should -BeGreaterThan 0
+        ($salient | Sort-Object) -join ',' | Should -BeExactly (($pushPaths | Sort-Object) -join ',')
+    }
+}

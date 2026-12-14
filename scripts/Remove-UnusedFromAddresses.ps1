@@ -138,4 +138,8 @@ Send-FastmailReport -Session $session -From $from -To $to `
     -Identities $identities -Mailboxes $mailboxes | Out-Null
 
 Write-Host "remove-unused-from-addresses complete (mode: $modeText). Report emailed to the configured recipient."
-if ($results | Where-Object { $_.Status -eq 'failed' }) { exit 1 }
+$failTypes = @(Get-FailedResultType -Results $results)
+if ($failTypes.Count -gt 0) {
+    Write-Host "remove-unused-from-addresses: identity removals failed (error types: $($failTypes -join ', ')). Details are in the emailed report."
+    exit 1
+}

@@ -265,6 +265,11 @@ function Invoke-JmapMock {
                     } elseif ((Test-HasKey $ident 'mayDelete') -and -not $ident.mayDelete) {
                         # RFC 8621 6.3: an identity with mayDelete false is refused.
                         $notDestroyed[$id] = @{ type = 'forbidden' }
+                    } elseif ([string]$ident.email -like 'refused-*') {
+                        # An address starting "refused-" is refused although the
+                        # identity says it may be deleted, so tests can check what
+                        # a failed removal reports.
+                        $notDestroyed[$id] = @{ type = 'forbidden' }
                     } else {
                         $destroyed += $id
                     }
@@ -644,6 +649,41 @@ function Add-FastmailIdentity {
     return $results
 }
 
+function Get-FailedResultType {
+    <#
+      The distinct error types among failed results, for the PUBLIC run log.
+      A failed result's Detail is "<type>[ (<properties>)][: <description>]".
+      Only the leading type (letters and spaces) is safe to print: the address,
+      the description and HOW MANY failed are mailbox data and stay in the
+      emailed report. Returns an empty array when nothing failed, and for a
+      $null result list (a function that returned no results at all).
+      The type comes from the server, so it is printed only when it is one of
+      the SetError types RFC 8620 and RFC 8621 define (or one of this module's
+      own two phrases); anything else prints as 'unrecognized error type'.
+    #>
+    param($Results)
+    $known = @(
+        # RFC 8620 5.3 and 5.4
+        'forbidden', 'overQuota', 'tooLarge', 'rateLimit', 'notFound', 'invalidPatch',
+        'willDestroy', 'invalidProperties', 'singleton', 'alreadyExists',
+        # RFC 8621
+        'mailboxHasChild', 'mailboxHasEmail', 'blobNotFound', 'tooManyKeywords',
+        'tooManyMailboxes', 'invalidEmail', 'tooManyRecipients', 'noRecipients',
+        'invalidRecipients', 'forbiddenMailFrom', 'forbiddenFrom', 'forbiddenToSend',
+        'cannotUnsend',
+        # Set by Add-FastmailIdentity / Remove-FastmailIdentity
+        'unknown error', 'no result returned'
+    )
+    $failed = @($Results | Where-Object { $null -ne $_ -and $_.Status -eq 'failed' })
+    return @($failed | ForEach-Object {
+            $d = "$($_.Detail)"
+            if ($d -eq '') { 'unknown error'; return }
+            # Detail is "<type>", "<type> (<properties>)" or "<type>: <description>".
+            $hit = @($known | Where-Object { $d -ceq $_ -or $d.StartsWith("$_ (", [StringComparison]::Ordinal) -or $d.StartsWith("${_}:", [StringComparison]::Ordinal) })
+            if ($hit.Count -gt 0) { $hit[0] } else { 'unrecognized error type' }
+        } | Sort-Object -Unique)
+}
+
 function Remove-FastmailIdentity {
     <#
       Destroy the given identities ([pscustomobject]@{ Id; Address }).
@@ -1009,4 +1049,5 @@ Export-ModuleMember -Function `
     ConvertTo-NormAddr, Get-DeliveredMap, Get-SentRecipientAddress, `
     Select-KnownCorrespondent, Select-NewIdentity, Add-FastmailIdentity, `
     Get-MessageAddress, Get-MailAddressSet, Select-UnusedIdentity, Remove-FastmailIdentity, `
+    Get-FailedResultType, `
     New-IdentityReport, New-RemovalReport, Send-FastmailReport
