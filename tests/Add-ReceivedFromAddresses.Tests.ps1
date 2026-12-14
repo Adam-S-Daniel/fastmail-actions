@@ -164,8 +164,9 @@ Describe 'Add-ReceivedFromAddresses.ps1 (mock mode)' {
                     & $ScriptPath -MockDir $MockDir -MinDate ([datetime]'2000-01-01') *>&1 | Out-String
                     "EXIT=$LASTEXITCODE"
                 } -args $script:Script, $dir, $outbox
+                $rec = if (Test-Path $outbox) { Get-Content -Raw $outbox | ConvertFrom-Json } else { $null }
                 Remove-Item -Recurse -Force $dir, $outbox -ErrorAction SilentlyContinue
-                return [pscustomobject]@{ Stdout = ($out | Out-String) }
+                return [pscustomobject]@{ Stdout = ($out | Out-String); Subject = if ($rec) { $rec.subject } else { $null } }
             }
         }
 
@@ -176,6 +177,8 @@ Describe 'Add-ReceivedFromAddresses.ps1 (mock mode)' {
             $res.Stdout | Should -Match '::warning::'
             $res.Stdout | Should -Match 'EXIT=0'
             $res.Stdout | Should -Not -Match 'overquota-one'
+            # the count belongs in the emailed subject, not the public log
+            $res.Subject | Should -Match '4 added, 2 failed$'
         }
 
         It 'still exits 1 when a non-quota failure is mixed in' {

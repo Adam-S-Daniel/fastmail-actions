@@ -55,12 +55,16 @@ without opening it:
 
 ```
 fastmail-actions: add-received-from-addresses - 3 added
+fastmail-actions: add-received-from-addresses - 3 added, 2 failed
+fastmail-actions: add-received-from-addresses - none added, 2 failed
 fastmail-actions: add-received-from-addresses (applied, nothing new)
 fastmail-actions: add-received-from-addresses (dry run) - 3 would be added
 fastmail-actions: add-received-from-addresses (dry run, nothing new)
 ```
 
-The subject carries a count, never an address.
+A run whose adds Fastmail refused says so (`2 failed`), so it never reads as
+"nothing new". The subject carries counts, never an address; the public run log
+carries neither, only the error type.
 
 ## Setup — the `mail` environment and the `FASTMAIL_API_TOKEN` secret
 

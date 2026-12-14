@@ -146,8 +146,13 @@ if ($new.Count -gt 0) {
 # nothing-to-do run in the inbox list, without opening it. The count is a plain
 # number, not an address, so it stays out of the log either way.
 $addedCount = @($results | Where-Object { $_.Status -in 'added', 'would-add' }).Count
+# A run whose adds were all refused is not "nothing new": say so in the subject,
+# which is the only part of the daily report read without opening it.
+$failedCount = @($results | Where-Object { $_.Status -eq 'failed' }).Count
 $subject = if ($apply) {
-    if ($addedCount) { "fastmail-actions: add-received-from-addresses - $addedCount added" }
+    if ($addedCount -and $failedCount) { "fastmail-actions: add-received-from-addresses - $addedCount added, $failedCount failed" }
+    elseif ($addedCount) { "fastmail-actions: add-received-from-addresses - $addedCount added" }
+    elseif ($failedCount) { "fastmail-actions: add-received-from-addresses - none added, $failedCount failed" }
     else { "fastmail-actions: add-received-from-addresses (applied, nothing new)" }
 } else {
     if ($addedCount) { "fastmail-actions: add-received-from-addresses (dry run) - $addedCount would be added" }
