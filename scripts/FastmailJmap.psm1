@@ -657,11 +657,30 @@ function Get-FailedResultType {
       the description and HOW MANY failed are mailbox data and stay in the
       emailed report. Returns an empty array when nothing failed, and for a
       $null result list (a function that returned no results at all).
+      The type comes from the server, so it is printed only when it is one of
+      the SetError types RFC 8620 and RFC 8621 define (or one of this module's
+      own two phrases); anything else prints as 'unrecognized error type'.
     #>
     param($Results)
+    $known = @(
+        # RFC 8620 5.3 and 5.4
+        'forbidden', 'overQuota', 'tooLarge', 'rateLimit', 'notFound', 'invalidPatch',
+        'willDestroy', 'invalidProperties', 'singleton', 'alreadyExists',
+        # RFC 8621
+        'mailboxHasChild', 'mailboxHasEmail', 'blobNotFound', 'tooManyKeywords',
+        'tooManyMailboxes', 'invalidEmail', 'tooManyRecipients', 'noRecipients',
+        'invalidRecipients', 'forbiddenMailFrom', 'forbiddenFrom', 'forbiddenToSend',
+        'cannotUnsend',
+        # Set by Add-FastmailIdentity / Remove-FastmailIdentity
+        'unknown error', 'no result returned'
+    )
     $failed = @($Results | Where-Object { $null -ne $_ -and $_.Status -eq 'failed' })
     return @($failed | ForEach-Object {
-            if ("$($_.Detail)" -match '^[A-Za-z][A-Za-z ]*') { $Matches[0].Trim() } else { 'unknown error' }
+            $d = "$($_.Detail)"
+            if ($d -eq '') { 'unknown error'; return }
+            # Detail is "<type>", "<type> (<properties>)" or "<type>: <description>".
+            $hit = @($known | Where-Object { $d -ceq $_ -or $d.StartsWith("$_ (", [StringComparison]::Ordinal) -or $d.StartsWith("${_}:", [StringComparison]::Ordinal) })
+            if ($hit.Count -gt 0) { $hit[0] } else { 'unrecognized error type' }
         } | Sort-Object -Unique)
 }
 

@@ -168,6 +168,15 @@ Describe 'Get-FailedResultType' {
         ($types -join '|') | Should -BeExactly 'forbidden|invalidProperties|no result returned|overQuota|unknown error'
     }
 
+    It 'prints a type the RFCs do not define as unrecognized, never its text' {
+        $types = @(Get-FailedResultType -Results @(
+                [pscustomobject]@{ Address = 'a@example.net'; Status = 'failed'; Detail = 'Jane Example: refused' },
+                [pscustomobject]@{ Address = 'b@example.net'; Status = 'failed'; Detail = 'overquota' },
+                [pscustomobject]@{ Address = 'c@example.net'; Status = 'failed'; Detail = 'overQuotaJane' },
+                [pscustomobject]@{ Address = 'd@example.net'; Status = 'failed'; Detail = 'forbidden jane' }))
+        ($types -join '|') | Should -BeExactly 'unrecognized error type'
+    }
+
     It 'returns nothing when nothing failed' {
         @(Get-FailedResultType -Results @([pscustomobject]@{ Address = 'a@example.net'; Status = 'added'; Detail = '' })).Count | Should -Be 0
         @(Get-FailedResultType -Results @()).Count | Should -Be 0
