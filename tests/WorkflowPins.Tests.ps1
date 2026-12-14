@@ -153,7 +153,7 @@ Describe 'PowerShell modules installed in workflows are pinned' -Skip:$script:Ya
     # Install-Module adopts one the day it ships. Parsed with the PowerShell
     # parser, not a line scan: a comment or a string naming the parameter does
     # not count.
-    It 'every Install-Module call in a pwsh step passes -RequiredVersion' {
+    It 'every Install-Module or Install-PSResource call in a pwsh step names one exact version' {
         $bad = @()
         $seen = 0
         foreach ($f in Get-ChildItem $script:WorkflowDir -File | Where-Object { $_.Extension -cin '.yml', '.yaml' }) {
@@ -163,11 +163,20 @@ Describe 'PowerShell modules installed in workflows are pinned' -Skip:$script:Ya
                     if (-not $step['run'] -or $step['shell'] -cne 'pwsh') { continue }
                     $tokens = $null; $errors = $null
                     $ast = [System.Management.Automation.Language.Parser]::ParseInput($step['run'], [ref]$tokens, [ref]$errors)
-                    $calls = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Install-Module' }, $true)
+                    $calls = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -in 'Install-Module', 'Install-PSResource' }, $true)
                     foreach ($c in $calls) {
                         $seen++
-                        $params = @($c.CommandElements | Where-Object { $_ -is [System.Management.Automation.Language.CommandParameterAst] } | ForEach-Object { $_.ParameterName })
-                        if ($params -notcontains 'RequiredVersion') { $bad += "$($f.Name): $($c.Extent.Text)" }
+                        # Install-Module pins with -RequiredVersion; Install-PSResource
+                        # with -Version, which also accepts a range ("[6.0,7.0)"), so
+                        # its value must be a plain version number.
+                        $pinParam = if ($c.GetCommandName() -eq 'Install-Module') { 'RequiredVersion' } else { 'Version' }
+                        $els = @($c.CommandElements)
+                        $at = -1
+                        for ($i = 0; $i -lt $els.Count; $i++) {
+                            if ($els[$i] -is [System.Management.Automation.Language.CommandParameterAst] -and $els[$i].ParameterName -eq $pinParam) { $at = $i }
+                        }
+                        $value = if ($at -ge 0 -and $at + 1 -lt $els.Count) { $els[$at + 1].Extent.Text.Trim("'", '"') } else { '' }
+                        if ($value -notmatch '^\d+(\.\d+){1,3}$') { $bad += "$($f.Name): $($c.Extent.Text)" }
                     }
                 }
             }
