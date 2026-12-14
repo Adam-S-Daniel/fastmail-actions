@@ -147,3 +147,32 @@ Describe 'tests.yml salient step sees both sides of a rename' -Skip:$script:Yaml
         }
     }
 }
+
+Describe 'PowerShell modules installed in workflows are pinned' -Skip:$script:YamlMissing {
+    # Nothing automated reviews a PowerShell Gallery release, so a floating
+    # Install-Module adopts one the day it ships. Parsed with the PowerShell
+    # parser, not a line scan: a comment or a string naming the parameter does
+    # not count.
+    It 'every Install-Module call in a pwsh step passes -RequiredVersion' {
+        $bad = @()
+        $seen = 0
+        foreach ($f in Get-ChildItem $script:WorkflowDir -File | Where-Object { $_.Extension -cin '.yml', '.yaml' }) {
+            $wf = ConvertFrom-Yaml (Get-Content -Raw $f.FullName)
+            foreach ($job in $wf['jobs'].Values) {
+                foreach ($step in @($job['steps']) | Where-Object { $_ }) {
+                    if (-not $step['run'] -or $step['shell'] -cne 'pwsh') { continue }
+                    $tokens = $null; $errors = $null
+                    $ast = [System.Management.Automation.Language.Parser]::ParseInput($step['run'], [ref]$tokens, [ref]$errors)
+                    $calls = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Install-Module' }, $true)
+                    foreach ($c in $calls) {
+                        $seen++
+                        $params = @($c.CommandElements | Where-Object { $_ -is [System.Management.Automation.Language.CommandParameterAst] } | ForEach-Object { $_.ParameterName })
+                        if ($params -notcontains 'RequiredVersion') { $bad += "$($f.Name): $($c.Extent.Text)" }
+                    }
+                }
+            }
+        }
+        $seen | Should -BeGreaterThan 0
+        $bad | Should -BeNullOrEmpty
+    }
+}

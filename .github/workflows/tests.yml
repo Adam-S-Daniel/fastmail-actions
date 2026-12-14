@@ -154,8 +154,10 @@ jobs:
         shell: pwsh
         run: |
           Set-PSRepository PSGallery -InstallationPolicy Trusted
-          Install-Module Pester -MinimumVersion 5.5.0 -Force -SkipPublisherCheck
-          (Get-Module -ListAvailable Pester | Sort-Object Version -Descending | Select-Object -First 1).Version.ToString()
+          # Exact version: a floating minimum adopted Pester 6.3.0 in this required
+          # check 8.5 hours after it was published. Bump by hand, to a release at
+          # least 7 days old (nothing automated updates a PowerShell module pin).
+          Install-Module Pester -RequiredVersion 6.3.0 -Force -SkipPublisherCheck
 
       # WorkflowPins.Tests.ps1 parses workflow YAML; Pester has no YAML parser.
       - name: Install powershell-yaml
@@ -170,6 +172,9 @@ jobs:
         env:
           FASTMAIL_MOCK_DIR: ${{ github.workspace }}/mocks
         run: |
+          # The runner image ships its own Pester; load the pinned one by version.
+          Import-Module Pester -RequiredVersion 6.3.0
+          (Get-Module Pester).Version.ToString()
           $cfg = New-PesterConfiguration
           $cfg.Run.Path = './tests'
           $cfg.Run.Exit = $true
