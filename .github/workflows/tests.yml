@@ -153,18 +153,19 @@ jobs:
         if: steps.salient.outputs.run == 'true'
         shell: pwsh
         run: |
-          Set-PSRepository PSGallery -InstallationPolicy Trusted
           # Exact version: a floating minimum adopted Pester 6.3.0 in this required
           # check 8.5 hours after it was published. Bump by hand, to a release at
           # least 7 days old (nothing automated updates a PowerShell module pin).
-          Install-Module Pester -RequiredVersion 6.3.0 -Force -SkipPublisherCheck
+          # Install-PSResource (PSResourceGet, shipped with PowerShell 7.4) in
+          # place of Install-Module (PowerShellGet 2), which is slower.
+          Install-PSResource -Name Pester -Version 6.3.0 -Repository PSGallery -TrustRepository -Scope CurrentUser -ErrorAction Stop
 
       # WorkflowPins.Tests.ps1 parses workflow YAML; Pester has no YAML parser.
       - name: Install powershell-yaml
         if: steps.salient.outputs.run == 'true'
         shell: pwsh
         run: |
-          Install-Module -Name powershell-yaml -RequiredVersion 0.4.12 -Repository PSGallery -Scope CurrentUser -Force -ErrorAction Stop
+          Install-PSResource -Name powershell-yaml -Version 0.4.12 -Repository PSGallery -TrustRepository -Scope CurrentUser -ErrorAction Stop
 
       - name: Run Pester (mock mode)
         if: steps.salient.outputs.run == 'true'
