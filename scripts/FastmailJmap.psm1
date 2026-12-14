@@ -265,6 +265,11 @@ function Invoke-JmapMock {
                     } elseif ((Test-HasKey $ident 'mayDelete') -and -not $ident.mayDelete) {
                         # RFC 8621 6.3: an identity with mayDelete false is refused.
                         $notDestroyed[$id] = @{ type = 'forbidden' }
+                    } elseif ([string]$ident.email -like 'refused-*') {
+                        # An address starting "refused-" is refused although the
+                        # identity says it may be deleted, so tests can check what
+                        # a failed removal reports.
+                        $notDestroyed[$id] = @{ type = 'forbidden' }
                     } else {
                         $destroyed += $id
                     }

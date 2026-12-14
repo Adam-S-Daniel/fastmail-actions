@@ -131,4 +131,35 @@ Describe 'Remove-UnusedFromAddresses.ps1 (mock mode)' {
             $res.Subject | Should -BeNullOrEmpty
         } finally { Remove-Item -Recurse -Force $dir }
     }
+
+    It 'logs the error type and exits 1, never the address or a count, when a removal is refused' {
+        # A copy of the fixture with one more unused identity, which the mock
+        # server refuses to destroy ("refused-*").
+        $dir = Join-Path ([System.IO.Path]::GetTempPath()) ("ru-refused-{0}" -f ([guid]::NewGuid().ToString('N')))
+        $outbox = Join-Path ([System.IO.Path]::GetTempPath()) ("ru-{0}.jsonl" -f ([guid]::NewGuid().ToString('N')))
+        New-Item -ItemType Directory -Path $dir | Out-Null
+        try {
+            Copy-Item (Join-Path $script:MockDir 'session.json') $dir
+            $fx = Get-Content -Raw (Join-Path $script:MockDir 'fixture.json') | ConvertFrom-Json
+            $fx.identities = @($fx.identities) + [pscustomobject]@{ id = 'i99'; email = 'refused-one@example.net'; name = 'Example User'; mayDelete = $true }
+            $fx | ConvertTo-Json -Depth 20 | Set-Content (Join-Path $dir 'fixture.json')
+            $out = & pwsh -NoProfile -Command {
+                param($ScriptPath, $MockDir, $Outbox)
+                $env:FASTMAIL_MOCK_OUTBOX = $Outbox
+                $env:FASTMAIL_REPORT_FROM = 'reports@example.net'
+                $env:FASTMAIL_REPORT_TO = 'reports@example.net'
+                & $ScriptPath -MockDir $MockDir *>&1 | Out-String
+                "EXIT=$LASTEXITCODE"
+            } -args $script:Script, $dir, $outbox
+            $text = ($out | Out-String)
+            $text | Should -Match 'identity removals failed \(error types: forbidden\)'
+            $text | Should -Match 'EXIT=1'
+            $text | Should -Not -Match '\d+ identity removal'
+            $text | Should -Not -Match '@example\.'
+            # the address and the reason are in the emailed report, and only there
+            $rec = Get-Content -Raw $outbox | ConvertFrom-Json
+            $rec.subject | Should -Be 'fastmail-actions: remove-unused-from-addresses - 3 removed'
+            $rec.body | Should -Match 'refused-one@example\.net'
+        } finally { Remove-Item -Recurse -Force $dir, $outbox -ErrorAction SilentlyContinue }
+    }
 }
