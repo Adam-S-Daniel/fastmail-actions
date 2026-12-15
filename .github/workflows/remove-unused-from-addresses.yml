@@ -15,6 +15,10 @@ on:
         required: true
         type: string
         default: "25"
+      keep:
+        description: "Addresses to keep even if unused (optional; space- or comma-separated)"
+        required: false
+        type: string
       whatif:
         description: "Dry run: email what WOULD be removed without changing anything"
         required: true
@@ -74,7 +78,7 @@ jobs:
           sudo apt-get install -y -qq powershell
 
       # Inputs are read from the event payload (NOT interpolated into this
-      # script); neither carries personal data.
+      # script), and each address in `keep` is masked before anything else.
       - name: Remove unused From addresses
         shell: pwsh
         timeout-minutes: 30
@@ -85,13 +89,15 @@ jobs:
         run: |
           $ev = Get-Content -Raw $env:GITHUB_EVENT_PATH | ConvertFrom-Json
           $in = $ev.inputs
+          $keep = @("$($in.keep)" -split '[,\s]+' | Where-Object { $_ })
+          foreach ($a in $keep) { Write-Host "::add-mask::$a" }
           $whatif = "$($in.whatif)" -eq 'true'
           $max = 0
           if (-not [int]::TryParse("$($in.max_remove)", [ref]$max) -or $max -lt 1 -or $max -gt 500) {
             Write-Host "::error::max_remove must be a whole number from 1 to 500."
             exit 1
           }
-          ./scripts/Remove-UnusedFromAddresses.ps1 -MaxRemove $max -WhatIf:$whatif
+          ./scripts/Remove-UnusedFromAddresses.ps1 -MaxRemove $max -Keep $keep -WhatIf:$whatif
 
       # act-only: show the report that would have been emailed (local log only).
       - name: Show mocked report (act only)

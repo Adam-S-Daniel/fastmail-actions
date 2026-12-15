@@ -185,12 +185,13 @@ gh workflow run remove-unused-from-addresses.yml --repo Adam-S-Daniel/fastmail-a
 | Input | Required | Default | Notes |
 |---|---|---|---|
 | `max_remove` | yes | `25` | Remove at most this many in one run (1-500); the report lists the rest for a later run. |
+| `keep` | no | — | Space- or comma-separated addresses to keep even if unused (an alias you gave out that has had no mail yet). Masked in the log. |
 | `whatif` | yes | `true` | Dry run. |
 
 An address counts as used if it is in the From, To, Cc, Bcc or
 `X-Delivered-To` of any message outside Junk and Trash, or in the From of a
 message in Sent, across all history. The report From/To addresses, identities
-Fastmail marks undeletable, and wildcard identities are always kept. The report
+Fastmail marks undeletable, wildcard identities and any `keep` address are always kept. The report
 says whether each removed address was seen only in Junk/Trash or in no message.
 
 #### `require_known_correspondent` — the two-way filter

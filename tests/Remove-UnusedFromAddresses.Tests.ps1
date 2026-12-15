@@ -14,18 +14,19 @@ BeforeAll {
     Import-Module (Join-Path $script:Root 'scripts/FastmailJmap.psm1') -Force
 
     function Invoke-Remove {
-        param([switch]$WhatIf, [int]$MaxRemove = 25, [string]$MockDir = $script:MockDir)
+        param([switch]$WhatIf, [int]$MaxRemove = 25, [string]$MockDir = $script:MockDir, [string[]]$Keep)
         $outbox = Join-Path ([System.IO.Path]::GetTempPath()) ("ru-{0}.jsonl" -f ([guid]::NewGuid().ToString('N')))
         $stdout = & pwsh -NoProfile -Command {
-            param($ScriptPath, $MockDir, $Outbox, $DoWhatIf, $MaxRemove)
+            param($ScriptPath, $MockDir, $Outbox, $DoWhatIf, $MaxRemove, $KeepList)
             $ErrorActionPreference = 'Stop'
             $env:FASTMAIL_MOCK_OUTBOX = $Outbox
             $env:FASTMAIL_REPORT_FROM = 'reports@example.net'
             $env:FASTMAIL_REPORT_TO = 'reports@example.net'
             $splat = @{ MockDir = $MockDir; MaxRemove = [int]$MaxRemove }
             if ($DoWhatIf -eq 'true') { $splat['WhatIf'] = $true }
+            if ($KeepList) { $splat['Keep'] = @($KeepList -split ',') }
             try { & $ScriptPath @splat *>&1 | Out-String } catch { "ERROR: $($_.Exception.Message)" }
-        } -args $script:Script, $MockDir, $outbox, ([string]$WhatIf.IsPresent).ToLower(), $MaxRemove
+        } -args $script:Script, $MockDir, $outbox, ([string]$WhatIf.IsPresent).ToLower(), $MaxRemove, (@($Keep) -join ',')
         $rec = if (Test-Path $outbox) { Get-Content -Raw $outbox | ConvertFrom-Json } else { $null }
         Remove-Item $outbox -ErrorAction SilentlyContinue
         return [pscustomobject]@{
@@ -115,6 +116,16 @@ Describe 'Remove-UnusedFromAddresses.ps1 (mock mode)' {
         $res.ReportBody | Should -Match 'APPLIED'
         $res.ReportBody | Should -Match 'Removed \(2\):\n  - nowhere@example\.net[^\n]*\n  - spamonly@example\.net'
         $res.ReportBody | Should -Match 'Left for a later run by the per-run cap \(1\):\n  - trashonly@example\.net'
+        $res.Stdout | Should -Not -Match '@example\.'
+    }
+
+    It 'keeps an address passed in -Keep, case-insensitively, and says so in the report' {
+        $res = Invoke-Remove -Keep 'NoWhere@Example.net'
+        $res.Subject | Should -Be 'fastmail-actions: remove-unused-from-addresses - 2 removed'
+        $res.ReportBody | Should -Match 'Removed \(2\):\n  - spamonly@example\.net[^\n]*\n  - trashonly@example\.net'
+        $res.ReportBody | Should -Match 'kept on request: NoWhere@Example\.net'
+        $res.ReportBody | Should -Match '2 unused' -Because 'a kept address is not counted as unused'
+        $res.ReportBody | Should -Not -Match '(?m)^  - nowhere@example\.net'
         $res.Stdout | Should -Not -Match '@example\.'
     }
 
