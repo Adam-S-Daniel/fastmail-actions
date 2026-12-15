@@ -11,7 +11,7 @@ thin wrappers that dispatch the workflows here.
 | Workflow | What it does |
 |---|---|
 | **Add From address** (`add-from-address.yml`) | Add one or more given addresses as selectable From identities. |
-| **Add received-from addresses** (`add-received-from-addresses.yml`) | Discover alias addresses of yours that have received mail and add those. |
+| **Add received-from addresses** (`add-received-from-addresses.yml`) | Discover alias addresses of yours that have received mail outside Junk and Trash and add those. |
 | **Remove unused From addresses** (`remove-unused-from-addresses.yml`) | Remove From identities whose address appears in no message outside Junk and Trash and that you have never sent from. Manual only. |
 | **Send self-alert** (`send-self-alert.yml`) | Email a short alert to the account owner (see [Send self-alert](#send-self-alert)). |
 | **Tests** (`tests.yml`) | Runs the Pester suite on Linux in mock mode (CI). |
@@ -196,8 +196,8 @@ says whether each removed address was seen only in Junk/Trash or in no message.
 
 #### `require_known_correspondent` — the two-way filter
 
-Discovery walks three stages: every distinct `X-Delivered-To` address in the
-date window → an optional correspondent filter → drop the ones that are already
+Discovery walks three stages: every distinct `X-Delivered-To` address on mail
+outside Junk and Trash in the date window → an optional correspondent filter → drop the ones that are already
 identities.
 
 The middle stage is what this input controls. With

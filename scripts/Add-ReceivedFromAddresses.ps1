@@ -6,7 +6,8 @@
 
 .DESCRIPTION
   Three internal stages (pure, unit-tested functions in FastmailJmap.psm1):
-    1. Every distinct X-Delivered-To address across all messages.
+    1. Every distinct X-Delivered-To address across all messages outside Junk
+       and Trash, so an alias that only spam reaches is never added.
     2. Optionally (-RequireKnownCorrespondent) keep only aliases with a known
        correspondent (a sender you have also emailed), dropping one-way
        addresses. Off by default: every alias from stage 1 goes through.
@@ -73,6 +74,12 @@ if (-not $PSBoundParameters.ContainsKey('Name')) {
 
 $mailboxes = Get-FastmailMailboxes -Session $session
 $sentId = Get-SentMailboxId -Session $session -Mailboxes $mailboxes
+# Junk and Trash are left out of stage 1: an alias that only spam reaches is
+# not worth sending from (and remove-unused-from-addresses would delete it).
+$excludeIds = @(
+    (Get-MailboxIdByRole -Session $session -Role 'junk' -Mailboxes $mailboxes),
+    (Get-MailboxIdByRole -Session $session -Role 'trash' -Mailboxes $mailboxes)
+) | Where-Object { $_ }
 
 # Date window: consider only messages on or after this instant (JMAP 'after'
 # filters on receivedAt, which is the send time for Sent mail and the delivery
@@ -96,7 +103,9 @@ if ($sentId) {
 
 # Stages 1-3 (within the window).
 $maxArg = if ($PSBoundParameters.ContainsKey('Max')) { $Max } else { $null }
-$allQ = Get-EmailId -Session $session -Filter @{ after = $afterStr } -Max $maxArg
+$allFilter = @{ after = $afterStr }
+if ($excludeIds) { $allFilter['inMailboxOtherThan'] = @($excludeIds) }
+$allQ = Get-EmailId -Session $session -Filter $allFilter -Max $maxArg
 $allEmails = @(Get-FastmailEmail -Session $session -Ids $allQ.Ids -Properties 'from', (Get-DeliveredToProp))
 $deliveredMap = Get-DeliveredMap -Emails $allEmails
 
@@ -113,7 +122,7 @@ $new = @(Select-NewIdentity -Candidates $qualified -ExistingEmails $existing)
 $summary = @()
 $summary += "date window: messages on or after $($effectiveMinDate.ToString('yyyy-MM-dd')) (sent or received)"
 $summary += "scanned $sentCount sent messages -> $($sentRecipients.Count) distinct recipients you have written to"
-$summary += "scanned $($allEmails.Count) messages"
+$summary += "scanned $($allEmails.Count) messages outside Junk and Trash"
 $summary += "stage 1: $($distinct.Count) distinct X-Delivered-To addresses"
 if ($RequireKnownCorrespondent) {
     $summary += "stage 2: $($known.Count) have a known correspondent (required)"
