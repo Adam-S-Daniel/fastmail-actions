@@ -13,7 +13,8 @@
   Every other identity is removed, except:
     - the report From and To addresses;
     - identities the server marks mayDelete false (it refuses to delete them);
-    - wildcard identities (*@domain), which are not one address.
+    - wildcard identities (*@domain), which are not one address;
+    - any address passed in -Keep.
   At most -MaxRemove identities are removed per run, in address order; the
   rest are listed in the report for a later run.
 
@@ -30,11 +31,16 @@
 .EXAMPLE
   ./Remove-UnusedFromAddresses.ps1 -WhatIf
   ./Remove-UnusedFromAddresses.ps1 -MaxRemove 25     # applies
+  ./Remove-UnusedFromAddresses.ps1 -Keep new-alias@example.com -WhatIf
 #>
 [CmdletBinding(SupportsShouldProcess)]
 param(
     [ValidateRange(1, 500)]
     [int]$MaxRemove = 25,
+
+    # Addresses to keep even if unused, such as an alias given out that has
+    # not received mail yet. Case-insensitive.
+    [string[]]$Keep,
 
     [string]$ReportFrom,
     [string]$ReportTo,
@@ -94,7 +100,8 @@ foreach ($mbId in $excludeIds) {
     foreach ($a in $jt.Addresses) { [void]$junkTrash.Add($a) }
 }
 
-$protectedAddrs = @($from, $to) | Where-Object { $_ }
+$keepAddrs = @($Keep | Where-Object { $_ } | ForEach-Object { ([string]$_).Trim() } | Where-Object { $_ })
+$protectedAddrs = @(@($from, $to) + $keepAddrs) | Where-Object { $_ }
 $unused = @(Select-UnusedIdentity -Identities $identities -SeenAddresses $seen -ProtectedAddresses $protectedAddrs)
 $now = @($unused | Select-Object -First $MaxRemove)
 $deferred = @($unused | Select-Object -Skip $MaxRemove | ForEach-Object { $_.Address })
@@ -115,6 +122,7 @@ $summary = @()
 $summary += "scanned $($main.MessageCount) messages outside Junk and Trash, $sentCount in Sent, $junkTrashCount in Junk and Trash"
 $summary += "$(@($identities).Count) From addresses on the account; $($unused.Count) unused ($onlyJunkTrash only in Junk/Trash, $($unused.Count - $onlyJunkTrash) in no message)"
 $summary += "kept regardless: the report From/To addresses, undeletable identities, wildcard identities"
+if ($keepAddrs.Count) { $summary += "kept on request: $($keepAddrs -join ', ')" }
 $summary += "per-run cap: $MaxRemove"
 
 $doneCount = @($results | Where-Object { $_.Status -in 'removed', 'would-remove' }).Count
