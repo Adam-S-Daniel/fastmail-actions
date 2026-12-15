@@ -60,8 +60,8 @@ jobs:
         if: ${{ env.ACT == 'true' }}
         shell: bash
         run: |
-          echo "FASTMAIL_MOCK_DIR=${{ github.workspace }}/mocks" >> "$GITHUB_ENV"
-          echo "FASTMAIL_MOCK_OUTBOX=${{ github.workspace }}/act-outbox.jsonl" >> "$GITHUB_ENV"
+          echo "FASTMAIL_MOCK_DIR=${GITHUB_WORKSPACE}/mocks" >> "$GITHUB_ENV"
+          echo "FASTMAIL_MOCK_OUTBOX=${GITHUB_WORKSPACE}/act-outbox.jsonl" >> "$GITHUB_ENV"
 
       # act-only: the default act runner image has no pwsh; GitHub-hosted
       # ubuntu-latest already does, so this is skipped on real runs.
@@ -101,4 +101,4 @@ jobs:
       - name: Show mocked report (act only)
         if: ${{ env.ACT == 'true' }}
         shell: bash
-        run: test -f "${{ github.workspace }}/act-outbox.jsonl" && cat "${{ github.workspace }}/act-outbox.jsonl" || echo "(no mock outbox)"
+        run: test -f "${GITHUB_WORKSPACE}/act-outbox.jsonl" && cat "${GITHUB_WORKSPACE}/act-outbox.jsonl" || echo "(no mock outbox)"
