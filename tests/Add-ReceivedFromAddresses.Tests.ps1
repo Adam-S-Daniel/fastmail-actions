@@ -15,7 +15,7 @@ BeforeAll {
 
     function Invoke-Discover {
         # MinDate defaults to a very old date so all fixture messages are in scope.
-        param([switch]$WhatIf, [string]$MinDate = '2000-01-01', [switch]$RequireKnownCorrespondent)
+        param([switch]$WhatIf, [string]$MinDate = '2000-01-01', [switch]$RequireKnownCorrespondent, [string]$MockDir = $script:MockDir)
         $outbox = Join-Path ([System.IO.Path]::GetTempPath()) ("od-{0}.jsonl" -f ([guid]::NewGuid().ToString('N')))
         $stdout = & pwsh -NoProfile -Command {
             param($ScriptPath, $MockDir, $Outbox, $DoWhatIf, $MinDate, $RequireKnown)
@@ -27,7 +27,7 @@ BeforeAll {
             if ($DoWhatIf -eq 'true') { $splat['WhatIf'] = $true }
             if ($RequireKnown -eq 'true') { $splat['RequireKnownCorrespondent'] = $true }
             & $ScriptPath @splat *>&1 | Out-String
-        } -args $script:Script, $script:MockDir, $outbox, ([string]$WhatIf.IsPresent).ToLower(), $MinDate, ([string]$RequireKnownCorrespondent.IsPresent).ToLower()
+        } -args $script:Script, $MockDir, $outbox, ([string]$WhatIf.IsPresent).ToLower(), $MinDate, ([string]$RequireKnownCorrespondent.IsPresent).ToLower()
         $rec = if (Test-Path $outbox) { Get-Content -Raw $outbox | ConvertFrom-Json } else { $null }
         Remove-Item $outbox -ErrorAction SilentlyContinue
         return [pscustomobject]@{
@@ -114,6 +114,36 @@ Describe 'Add-ReceivedFromAddresses.ps1 (mock mode)' {
         $res.ReportBody | Should -Match 'stage 3: 2 are not already identities'
         $res.ReportBody | Should -Match 'alias1@example\.net'
         $res.ReportBody | Should -Not -Match 'alias4@example\.net'
+    }
+
+    It 'never proposes an alias that only Junk or Trash mail reached' {
+        # A copy of the fixture with Junk and Trash mailboxes: junkonly@ and
+        # trashonly@ are reached only there, and alias1@ also gets a junk copy.
+        $dir = Join-Path ([System.IO.Path]::GetTempPath()) ("od-mock-{0}" -f ([guid]::NewGuid().ToString('N')))
+        Copy-Item -Recurse $script:MockDir $dir
+        try {
+            $fx = Get-Content -Raw (Join-Path $dir 'fixture.json') | ConvertFrom-Json -AsHashtable
+            $fx.mailboxes += @{ id = 'mb-junk'; role = 'junk'; name = 'Spam' }
+            $fx.mailboxes += @{ id = 'mb-trash'; role = 'trash'; name = 'Trash' }
+            $fx.emails += @{ id = 'j1'; _mailbox = 'mb-junk'; receivedAt = '2025-06-05T10:00:00Z'
+                from = @(@{ name = 'Bob'; email = 'bob@example.com' })
+                'header:X-Delivered-To:asText:all' = @('junkonly@example.net') }
+            $fx.emails += @{ id = 't1'; _mailbox = 'mb-trash'; receivedAt = '2025-06-05T10:00:00Z'
+                from = @(@{ name = 'Bob'; email = 'bob@example.com' })
+                'header:X-Delivered-To:asText:all' = @('trashonly@example.net') }
+            $fx.emails += @{ id = 'j2'; _mailbox = 'mb-junk'; receivedAt = '2025-06-06T10:00:00Z'
+                from = @(@{ name = 'Spammer'; email = 'spam@spam.example' })
+                'header:X-Delivered-To:asText:all' = @('alias1@example.net') }
+            $fx | ConvertTo-Json -Depth 20 | Set-Content (Join-Path $dir 'fixture.json')
+            $res = Invoke-Discover -WhatIf -MockDir $dir
+            $res.ReportBody | Should -Match 'scanned 7 messages outside Junk and Trash' -Because 'Sent and Inbox both count'
+            $res.ReportBody | Should -Match 'stage 1: 5 distinct'
+            $res.ReportBody | Should -Match 'alias1@example\.net' -Because 'it also gets mail outside Junk'
+            $res.ReportBody | Should -Not -Match 'junkonly@example\.net'
+            $res.ReportBody | Should -Not -Match 'trashonly@example\.net'
+        } finally {
+            Remove-Item -Recurse -Force $dir -ErrorAction SilentlyContinue
+        }
     }
 
     It 'logs the error type, never the count or the address, when an add is rejected (issue 72)' {
