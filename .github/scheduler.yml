@@ -1,0 +1,21 @@
+# Schedules for the fleet's workflow scheduler, which dispatches these
+# workflows on time as asd-fleet-workflow-scheduler[bot]. They carry no
+# `on: schedule` of their own, so GitHub never starts a second, late run.
+# Each workflow keeps a workflow_dispatch trigger for the scheduler to call.
+
+add-received-from-addresses.yml:
+  # Its dispatch input defaults to WhatIf; a scheduled run makes the changes.
+  inputs: {whatif: false}
+  # Daily automatic run. A scheduled event carries no inputs, so whatif resolves
+  # to false (applies for real) with the default 730-day window and no
+  # known-correspondent requirement — it keeps the From-address list current
+  # without a dry run. (GitHub cron is UTC and may be delayed by several
+  # minutes; only runs from the default branch.)
+  schedules:
+    - cron: "30 16 * * *"
+
+scheduled-run-health.yml:
+  # Off-peak offset minute (house precedent). GitHub cron lag (measured
+  # 4-5h on daily crons) is absorbed by the reusable's 48h scan window.
+  schedules:
+    - cron: "47 8 * * *"
