@@ -169,8 +169,9 @@ Describe 'jobs that read a repository secret' -Skip:$script:YamlMissing {
         # The whole condition, exactly. A re-run keeps the original actor,
         # event and inputs, so a manual run needs the owner as BOTH the
         # original actor and this attempt's actor; a scheduled run passes on
-        # its first attempt or when the owner re-runs it; act is exempt.
-        $First['if'] | Should -BeExactly "`${{ env.ACT != 'true' && !((github.event_name == 'schedule' && (github.run_attempt == 1 || github.triggering_actor == github.repository_owner)) || (github.event_name != 'schedule' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner)) }}"
+        # its first attempt or when the owner re-runs it; act is exempt. A
+        # dispatch by the fleet's workflow scheduler counts as a scheduled run.
+        $First['if'] | Should -BeExactly "`${{ env.ACT != 'true' && !(((github.event_name == 'schedule' || github.actor == 'asd-fleet-workflow-scheduler[bot]') && (github.run_attempt == 1 || github.triggering_actor == github.repository_owner)) || ((github.event_name != 'schedule' && github.actor != 'asd-fleet-workflow-scheduler[bot]') && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner)) }}"
         $First.ContainsKey('continue-on-error') | Should -BeFalse
         $First.ContainsKey('uses') | Should -BeFalse
         $First.ContainsKey('env') | Should -BeFalse
