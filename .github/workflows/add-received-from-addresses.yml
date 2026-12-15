@@ -6,13 +6,6 @@ name: Add received-from addresses
 # to the account, never written to this log.
 
 on:
-  # Daily automatic run. A scheduled event carries no inputs, so whatif resolves
-  # to false (applies for real) with the default 730-day window and no
-  # known-correspondent requirement — it keeps the From-address list current
-  # without a dry run. (GitHub cron is UTC and may be delayed by several
-  # minutes; only runs from the default branch.)
-  schedule:
-    - cron: "30 16 * * *"
   workflow_dispatch:
     inputs:
       name:
@@ -64,7 +57,7 @@ jobs:
       # it. First step, before the checkout and before any step that reads a
       # secret. (act has no triggering actor; ACT is set only by act itself.)
       - name: Refuse anyone but the repository owner
-        if: ${{ env.ACT != 'true' && !((github.event_name == 'schedule' && (github.run_attempt == 1 || github.triggering_actor == github.repository_owner)) || (github.event_name != 'schedule' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner)) }}
+        if: ${{ env.ACT != 'true' && !(((github.event_name == 'schedule' || github.actor == 'asd-fleet-workflow-scheduler[bot]') && (github.run_attempt == 1 || github.triggering_actor == github.repository_owner)) || ((github.event_name != 'schedule' && github.actor != 'asd-fleet-workflow-scheduler[bot]') && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner)) }}
         shell: bash
         run: |
           echo "::error::Only the repository owner may run this workflow."
