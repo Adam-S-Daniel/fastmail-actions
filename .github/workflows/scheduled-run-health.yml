@@ -32,6 +32,11 @@ permissions:
   actions: read
   issues: write
 
+# One audit at a time: two at once could each open a tracking issue.
+concurrency:
+  group: scheduled-run-health
+  cancel-in-progress: false
+
 jobs:
   audit:
     # _agent-guidance's lockfile-safe copy, not cms-platform's reusable: a

@@ -9,10 +9,10 @@ add-received-from-addresses.yml:
   # Daily automatic run. A scheduled event carries no inputs, so whatif resolves
   # to false (applies for real) with the default 730-day window and no
   # known-correspondent requirement — it keeps the From-address list current
-  # without a dry run. (GitHub cron is UTC and may be delayed by several
-  # minutes; only runs from the default branch.)
+  # without a dry run. (UTC. The scheduler ticks at minutes ending in 2 and 7,
+  # so a minute that ends in either starts on time.)
   schedules:
-    - cron: "30 16 * * *"
+    - cron: "32 16 * * *"
 
 scheduled-run-health.yml:
   # Off-peak offset minute (house precedent). GitHub cron lag (measured
