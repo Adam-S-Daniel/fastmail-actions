@@ -34,6 +34,12 @@ on:
 permissions:
   contents: read
 
+# One run at a time: a second run waits for the first instead of changing the
+# identity list alongside it.
+concurrency:
+  group: add-received-from-addresses
+  cancel-in-progress: false
+
 jobs:
   add-received-from-addresses:
     runs-on: ubuntu-latest
@@ -43,6 +49,8 @@ jobs:
     # be sidestepped by dispatching an older copy on another branch; with the
     # token in the environment, that copy gets no token.
     environment: mail
+    # Every step sets its own timeout-minutes and the job sets none: a step that
+    # times out fails the run, a job that does ends it `cancelled` (AGENTS.md).
     steps:
       # This workflow changes the mail account, so only the repository owner
       # (or its own schedule) may run it. A GitHub App holds "Actions: write"
@@ -59,16 +67,19 @@ jobs:
       - name: Refuse anyone but the repository owner
         if: ${{ env.ACT != 'true' && !(((github.event_name == 'schedule' || github.actor == 'asd-fleet-workflow-scheduler[bot]') && (github.run_attempt == 1 || github.triggering_actor == github.repository_owner)) || ((github.event_name != 'schedule' && github.actor != 'asd-fleet-workflow-scheduler[bot]') && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner)) }}
         shell: bash
+        timeout-minutes: 1
         run: |
           echo "::error::Only the repository owner may run this workflow."
           exit 1
 
       - name: Checkout
         uses: actions/checkout@v7.0.1
+        timeout-minutes: 5
 
       - name: Enable mock mode under act
         if: ${{ env.ACT == 'true' }}
         shell: bash
+        timeout-minutes: 1
         run: |
           echo "FASTMAIL_MOCK_DIR=${GITHUB_WORKSPACE}/mocks" >> "$GITHUB_ENV"
           echo "FASTMAIL_MOCK_OUTBOX=${GITHUB_WORKSPACE}/act-outbox.jsonl" >> "$GITHUB_ENV"
@@ -78,6 +89,7 @@ jobs:
       - name: Ensure PowerShell (act only)
         if: ${{ env.ACT == 'true' }}
         shell: bash
+        timeout-minutes: 10
         run: |
           command -v pwsh >/dev/null 2>&1 && exit 0
           . /etc/os-release
@@ -114,4 +126,5 @@ jobs:
       - name: Show mocked report (act only)
         if: ${{ env.ACT == 'true' }}
         shell: bash
+        timeout-minutes: 1
         run: test -f "${GITHUB_WORKSPACE}/act-outbox.jsonl" && cat "${GITHUB_WORKSPACE}/act-outbox.jsonl" || echo "(no mock outbox)"
